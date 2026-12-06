@@ -9,6 +9,10 @@ shots
 .codex/
 .impeccable/
 skills-lock.json
+CLAUDE.local.md
+.aider.chat.history.md
+.aider.input.history
+.aider.tags.cache.v3
 
 # Dependencias
 node_modules/
