@@ -1,6 +1,5 @@
-// Convierte los CSV de /data a JSON tipado en /src/data.
+// Genera catalogo publico y precios del checkout desde productos.csv.
 // - catalog.json: catálogo PÚBLICO (sin precio, costo, stock ni proveedor).
-// - crm.json: datos completos para la demo interna, servida desde el backend protegido.
 import fs from 'node:fs'
 import path from 'node:path'
 import Papa from 'papaparse'
@@ -13,36 +12,19 @@ const read = (name) => {
   return data
 }
 
-const NUM = {
-  campanas: ['inversion_cop','publicaciones','alcance','interacciones','clics','mensajes_recibidos_plataforma','contactos_registrados','cotizaciones_con_origen','ventas_con_origen','valor_ventas_con_origen_cop'],
-  cotizaciones: ['cantidad','horas_respuesta'],
-  interacciones: ['minutos_primera_respuesta','minutos_envio_precio'],
-  inventario: ['stock_registrado','stock_fisico','diferencia','stock_minimo','tiempo_reposicion_dias','costo_promedio_cop','unidades_vendidas_jul_sep'],
-  pqr: ['dias_resolucion'],
-  productos: ['precio_cop','garantia_meses'],
-  publicaciones: ['alcance','me_gusta','comentarios','compartidos','guardados','interacciones','clics_enlace','mensajes_directos'],
-  ventas: ['cantidad','valor_cop'],
-  clientes: [],
-}
-
-function typed(name) {
-  return read(name).map((row) => {
-    const out = {}
-    for (const [k, v] of Object.entries(row)) {
-      const s = (v ?? '').trim()
-      if (s === '') out[k] = null
-      else if (NUM[name].includes(k)) {
-        const n = Number(s)
-        if (Number.isNaN(n)) throw new Error(`${name}.${k}: "${s}" no es número`)
-        out[k] = n
-      } else out[k] = s
-    }
-    return out
-  })
-}
-
-const all = {}
-for (const name of Object.keys(NUM)) all[name] = typed(name)
+const products = read('productos').map((row) => {
+  const product = {}
+  for (const [key, value] of Object.entries(row)) {
+    const text = (value ?? '').trim()
+    if (text === '') product[key] = null
+    else if (['precio_cop', 'garantia_meses'].includes(key)) {
+      const number = Number(text)
+      if (Number.isNaN(number)) throw new Error(`productos.${key}: "${text}" no es número`)
+      product[key] = number
+    } else product[key] = text
+  }
+  return product
+})
 
 // Vehículos del catálogo: transcripción literal del campo `compatibilidad`
 // de productos.csv, estructurada para el buscador por vehículo. No agrega datos.
@@ -93,12 +75,26 @@ const VEHICLES = {
   ],
 }
 
-const missing = all.productos.filter((p) => !(p.sku in VEHICLES)).map((p) => p.sku)
+const missing = products.filter((p) => !(p.sku in VEHICLES)).map((p) => p.sku)
 if (missing.length) throw new Error(`Sin entrada de vehículos para: ${missing.join(', ')}`)
 
-const catalog = all.productos.map((p) => ({
+const catalog = products.map((p) => ({
   sku: p.sku,
   producto: p.producto,
+  descripcion: {
+    'FR-101': 'Juego de cuatro pastillas delanteras semimetálicas con sensor acústico de desgaste.',
+    'FR-102': 'Disco unitario ventilado de 259 mm; revisa medidas y montaje antes de confirmar la aplicación.',
+    'MO-201': 'Filtro de aceite con rosca 3/4-16 y válvula antidrenaje.',
+    'MO-202': 'Kit de distribución que incluye correa, tensor y polea guía.',
+    'SU-301': 'Amortiguador delantero tipo McPherson a gas; aplica a ambos lados según la ficha.',
+    'SU-302': 'Rótula inferior de suspensión suministrada con tuerca.',
+    'EL-401': 'Batería libre de mantenimiento de 12 V y 60 Ah; confirma polaridad y borne para tu vehículo.',
+    'EL-402': 'Alternador de 12 V y 90 A con polea de seis canales y conector de tres pines.',
+    'RE-501': 'Radiador de aluminio y plástico con dos filas para transmisión mecánica.',
+    'RE-502': 'Termostato de apertura a 89 °C, incluye empaque.',
+    'FI-601': 'Filtro de aire tipo panel de papel de alta retención.',
+    'FI-602': 'Filtro de combustible metálico en línea con conexión rápida.',
+  }[p.sku],
   categoria: p.categoria,
   marca: p.marca,
   referencia: p.referencia_fabricante,
@@ -111,9 +107,8 @@ const catalog = all.productos.map((p) => ({
 
 fs.mkdirSync(path.join(root, 'src/data'), { recursive: true })
 fs.writeFileSync(path.join(root, 'src/data/catalog.json'), JSON.stringify(catalog, null, 1))
-// Precios de lista: solo los usa la maqueta de pago. No entran al catálogo público ni al bot.
-fs.writeFileSync(path.join(root, 'src/data/precios.json'), JSON.stringify(Object.fromEntries(all.productos.map((p) => [p.sku, p.precio_cop]))))
-fs.writeFileSync(path.join(root, 'src/data/crm.json'), JSON.stringify(all))
+// Los precios solo se usan para presentar el checkout; D1 vuelve a calcular el total.
+fs.writeFileSync(path.join(root, 'src/data/precios.json'), JSON.stringify(Object.fromEntries(products.map((p) => [p.sku, p.precio_cop]))))
 // El servidor del bot lee el mismo catálogo público.
 fs.writeFileSync(path.join(root, 'server/catalog.json'), JSON.stringify(catalog))
-console.log('datos listos:', Object.entries(all).map(([k, v]) => `${k}=${v.length}`).join(' '))
+console.log(`Catálogo listo: ${products.length} productos.`)

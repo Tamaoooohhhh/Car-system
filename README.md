@@ -1,92 +1,72 @@
-# CarSystem: referencia de productos, simulador de WhatsApp con bot y CRM demo
+# CarSystem
 
-Demo funcional para presentar. Léelo junto con [PRODUCT.md](PRODUCT.md) (contexto del producto) y [PROMPT_MAESTRO.md](PROMPT_MAESTRO.md) (especificación).
+Sitio de repuestos con solicitudes conectadas a Cloudflare D1, registro e inicio de sesión unificados, compras simuladas persistentes y un dashboard de asesores con bandeja de chats.
 
-## Arranque
+## Desarrollo local
 
 ```bash
 npm install
-npm run dev        # convierte los CSV, levanta la web (5173) y el servidor del bot (8787)
+npx wrangler d1 migrations apply carsystem --local
+npm run dev
 ```
 
-Abre http://localhost:5173. El acceso de asesores está en `/asesores`; `/demo` redirige al login cuando no hay una sesión válida.
+La tienda corre en `http://localhost:5173` y Cloudflare Pages Functions en el puerto `8787`. El acceso está en `/ingresar`; el dashboard protegido está en `/dashboard-asesores`.
 
-Para desarrollo local, configura `.dev.vars` en la raíz con `GROQ_API_KEY`, `ASSESSOR_USERNAME`, `ASSESSOR_PASSWORD` y `ASSESSOR_SESSION_SECRET` (mínimo 32 caracteres). No se versiona. Para el servidor local de Express también puedes usar `server/.env`. La clave de Groq y las credenciales de asesores solo las lee el servidor; el navegador nunca las recibe.
+Para habilitar login y emitir comprobantes locales, crea `.dev.vars` en la raíz:
 
-## Estructura
-
-| Ruta | Qué hay |
-|---|---|
-| `data/*.csv` | Los 9 CSV originales (fuente de verdad) |
-| `scripts/build-data.mjs` | CSV a JSON tipado en `src/data/` (`catalog.json` público sin precios; `crm.json` interno) |
-| `scripts/verify-data.mjs` | Recalcula las cifras clave leyendo los CSV a mano y las compara con la app |
-| `scripts/test-bot.mjs` | Pruebas del bot (precio, entrega, descuento, garantía, consentimiento, horario) |
-| `server/index.mjs` | API local del bot: prompt, herramientas y filtro de precios |
-| `functions/[[path]].js` | API de Pages, sesiones de asesor y entrega autenticada de los archivos privados |
-| `scripts/build-pages.mjs` | Empaqueta el CRM privado dentro de la Function y limita las rutas ejecutadas por Functions |
-| `src/config/empresa.js` | **Aquí se editan** WhatsApp, teléfono, correo y responsable de datos (hoy en `null`) |
-| `src/pages/` | Web pública |
-| `src/demo/` | Simulador de WhatsApp y CRM |
-| `src/lib/metrics.js` | Cálculos del CRM (todo sale de los CSV) |
-
-## Comandos útiles
-
-```bash
-npm run verify                  # compara las cifras de la app con un recálculo independiente
-node scripts/test-bot.mjs       # requiere el servidor corriendo, GROQ_API_KEY y credenciales configuradas
-npm run build                   # build público
-npm run build:all               # builds público y privado
-npm run build:pages             # build para Cloudflare Pages
-npm run pages:dev               # prueba local con Pages Functions
-npm run deploy                  # publica sitio y backend en Cloudflare Pages
-npm run deploy:firebase         # publica el sitio público en Firebase Hosting
+```dotenv
+ADMIN_PASSWORD=usa-una-clave-segura-de-prueba
+AUTH_SESSION_SECRET=una-clave-aleatoria-de-al-menos-32-caracteres
+GROQ_API_KEY=tu-clave-de-groq
 ```
 
-Firebase Hosting sirve la web pública estática en `car-system-solution`; el asistente y el acceso de asesores se conectan al backend seguro de Cloudflare Pages (`carsystem-demo.pages.dev`). El login usa un envío de formulario de navegación completa para establecer una cookie `HttpOnly` de primera parte en Cloudflare; después del login, el CRM y sus recursos privados se sirven allí y no se copian al hosting público de Firebase. El backend usa `/api/**` y `/demo/**`, y los archivos internos se entregan solo después de validar la cookie.
+El usuario administrativo predeterminado es `grupo-a-14-`. `ADMIN_PASSWORD` y `AUTH_SESSION_SECRET` solo existen en el servidor; nunca se incluyen en el código público ni en el repositorio. La clave indicada para producción debe configurarse como secreto en Cloudflare.
 
-El asistente virtual aparece en las páginas públicas y orienta al visitante sin guardar sus mensajes ni afirmar que creó un caso. La demo de CRM conserva su simulador interno.
+## Persistencia y datos
 
-El acceso se valida en el servidor con los secretos `ASSESSOR_USERNAME`, `ASSESSOR_PASSWORD` y `ASSESSOR_SESSION_SECRET` (mínimo 32 caracteres). La Function firma una cookie `HttpOnly`, `Secure` en producción y con expiración; no usa base de datos. La página de acceso está en `/asesores`; no aparece en los menús públicos.
+`migrations/0001_initial.sql` normaliza personas, consentimientos, vehículos, solicitudes de cotización y solicitudes de registro de talleres. `migrations/0002_accounts_orders_chats.sql` agrega cuentas de cliente, productos y precios autoritativos, pedidos y sus artículos, gastos y categorías, además de conversaciones y mensajes.
 
-### Backend de Cloudflare (sin habilitar facturación de Google)
+El dashboard obtiene ventas, pedidos, gastos y chats exclusivamente desde D1; no usa CSV ni `localStorage`. Los pedidos guardan solo el método de pago y su estado de simulación: no se envían ni guardan números completos de tarjeta, vencimientos o códigos de seguridad. La interfaz permanece en Firebase Hosting y consume la API de Pages con solicitudes `fetch`; las sesiones son tokens firmados de ocho horas guardados en `sessionStorage` y enviados como `Authorization: Bearer`. Las contraseñas de las cuentas de cliente se guardan con PBKDF2-SHA-256 (100.000 iteraciones, el máximo admitido por Web Crypto en Workers).
+
+El chat público mantiene una copia local para recuperar la conversación después de recargar y sincroniza los mensajes con D1. La bandeja administrativa se actualiza periódicamente y permite tomar la conversación (desactiva el bot), responder, finalizar y reactivar. Después del cierre, el cliente puede calificar la atención.
+
+## Construcción y despliegue
 
 ```bash
-npx wrangler login
-npx wrangler pages project create carsystem-demo
-npx wrangler pages secret put GROQ_API_KEY --project-name=carsystem-demo
-npx wrangler pages secret put ASSESSOR_USERNAME --project-name=carsystem-demo
-npx wrangler pages secret put ASSESSOR_PASSWORD --project-name=carsystem-demo
-npx wrangler pages secret put ASSESSOR_SESSION_SECRET --project-name=carsystem-demo
+npm run verify
+npm run build:pages
+npm run pages:dev
 npm run deploy
 ```
 
-`wrangler pages secret put` solicita cada valor de forma interactiva y lo guarda como secreto del servidor. No uses `VITE_*`, variables del bundle ni archivos versionados para estas claves. Si pruebas localmente con `npm run pages:dev`, crea `.dev.vars` con esos mismos nombres; no lo compartas ni lo subas a Git.
-
-### Web pública de Firebase Hosting
+Para producción, crea la base si aún no existe (`npx wrangler d1 create carsystem`), copia su `database_id` en `wrangler.jsonc` y aplica las migraciones:
 
 ```bash
-firebase login
+npx wrangler d1 migrations apply carsystem --remote
+npx wrangler pages secret put ADMIN_PASSWORD --project-name=carsystem-demo
+npx wrangler pages secret put AUTH_SESSION_SECRET --project-name=carsystem-demo
+npx wrangler pages secret put GROQ_API_KEY --project-name=carsystem-demo
+npm run deploy
+```
+
+Los comandos de secretos solicitan el valor de forma interactiva. No uses variables `VITE_*` para credenciales. Para publicar la tienda estática en Firebase Hosting:
+
+```bash
 npm run deploy:firebase
 ```
 
-El despliegue usa Hosting estático únicamente y no requiere Functions, Cloud Run ni activar facturación de Google. `firebase.json` y `.firebaserc` apuntan explícitamente al proyecto `car-system-solution`. El build configura el asistente para usar el backend de Cloudflare; no publiques la salida de `npm run build` genérica como si tuviera ese endpoint.
+La web pública de Firebase se conecta al backend de Pages configurado por `scripts/build-firebase.mjs`. Después de ingresar o crear una cuenta, el encabezado muestra el nombre y el menú de perfil. Desde `/perfil` se pueden actualizar el nombre, el correo (confirmando la contraseña actual), el teléfono, la contraseña y, para cuentas de taller, el nombre del taller y el municipio. El avatar muestra la inicial; todavía no permite cargar una foto.
 
-Pages Functions usa el plan Workers Free; las solicitudes al backend están sujetas a sus límites. Los recursos estáticos de Firebase Hosting no ejecutan el backend. El proveedor de IA (Groq) tiene condiciones y límites independientes, que pueden incluir costos.
+## Estructura principal
 
-Documentación oficial: [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/), [secrets](https://developers.cloudflare.com/workers/configuration/secrets/) y [direct upload](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+| Ruta | Contenido |
+|---|---|
+| `src/pages/` | Tienda, registro e inicio de sesión |
+| `src/pages/Perfil.jsx` | Perfil y ajustes de cuenta para clientes |
+| `src/pages/DashboardAsesores.jsx` | Dashboard protegido, pedidos, cotizaciones enviadas, gastos y conversaciones |
+| `src/components/AssistantWidget.jsx` | Asistente persistente para clientes |
+| `functions/[[path]].js` | API de Pages, autenticación, pedidos y chats |
+| `migrations/` | Esquema D1 y datos iniciales de productos |
+| `data/` | Datos de referencia para generar el catálogo público; no alimentan el dashboard |
 
-## Reglas que cumple la demo
-
-- La web pública no muestra precios, existencias ni promesas de entrega. Las columnas de precio, costo y stock no entran en el catálogo público.
-- El bot no da precios, no promete fechas ni stock y no concede descuentos. Si el modelo responde con una cifra de dinero, el servidor la reemplaza por un mensaje seguro.
-- El bot no registra un caso sin consentimiento explícito de tratamiento de datos.
-- Los casos nuevos creados en la demo se marcan «Creado en esta demo» y viven solo en el navegador (`localStorage`).
-- En el CRM, los asesores aparecen por código (E02 a E05) porque los datos no dicen sus nombres. Las celdas vacías se muestran como «sin dato».
-
-## Límites conocidos
-
-- Los festivos no se calculan: solo se trata el domingo como cerrado.
-- El bot responde en una sola llamada (con indicador de escritura), no por streaming.
-- La «Vista de» por rol es un filtro de presentación, no un sistema de permisos.
-- El simulador no usa la API real de WhatsApp.
-- Pendientes de la empresa: número de WhatsApp y teléfono, responsable del tratamiento de datos, fotos reales de producto.
+El flujo de pago sigue siendo una simulación y no conecta con una entidad financiera. Los pedidos de prueba registrados se muestran en el dashboard.

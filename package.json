@@ -1,5 +1,5 @@
 {
-  "name": "carsystem-demo",
+  "name": "carsystem",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,13 +8,12 @@
   },
   "scripts": {
     "data": "node scripts/build-data.mjs",
-    "dev": "npm run data && npm run build:demo && concurrently -k -n web,api -c cyan,magenta \"vite\" \"node server/index.mjs\"",
+    "dev": "npm run build:pages && concurrently -k -n web,api -c cyan,magenta \"vite\" \"wrangler pages dev dist --port 8787\"",
     "build": "npm run data && vite build",
     "build:public": "npm run data && vite build --base=/",
     "build:firebase": "npm run data && node scripts/build-firebase.mjs",
-    "build:demo": "npm run data && vite build --config vite.demo.config.js",
-    "build:all": "npm run build:public && npm run build:demo",
-    "build:pages": "npm run build:all && node scripts/build-pages.mjs",
+    "build:all": "npm run build:public",
+    "build:pages": "npm run build:public && node scripts/build-pages.mjs",
     "pages:dev": "npm run build:pages && wrangler pages dev dist",
     "preview": "vite preview",
     "verify": "node scripts/verify-data.mjs",

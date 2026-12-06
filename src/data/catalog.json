@@ -2,6 +2,7 @@
  {
   "sku": "FR-101",
   "producto": "Pastillas de freno delanteras",
+  "descripcion": "Juego de cuatro pastillas delanteras semimetálicas con sensor acústico de desgaste.",
   "categoria": "Frenos",
   "marca": "Frenotec",
   "referencia": "FT-D1729",
@@ -33,6 +34,7 @@
  {
   "sku": "FR-102",
   "producto": "Disco de freno ventilado",
+  "descripcion": "Disco unitario ventilado de 259 mm; revisa medidas y montaje antes de confirmar la aplicación.",
   "categoria": "Frenos",
   "marca": "Frenotec",
   "referencia": "FT-DV2580",
@@ -65,6 +67,7 @@
  {
   "sku": "MO-201",
   "producto": "Filtro de aceite",
+  "descripcion": "Filtro de aceite con rosca 3/4-16 y válvula antidrenaje.",
   "categoria": "Motor",
   "marca": "Filtrex",
   "referencia": "FX-O3416",
@@ -95,6 +98,7 @@
  {
   "sku": "MO-202",
   "producto": "Kit de distribución",
+  "descripcion": "Kit de distribución que incluye correa, tensor y polea guía.",
   "categoria": "Motor",
   "marca": "Motrix",
   "referencia": "MX-KT1400",
@@ -122,6 +126,7 @@
  {
   "sku": "SU-301",
   "producto": "Amortiguador delantero",
+  "descripcion": "Amortiguador delantero tipo McPherson a gas; aplica a ambos lados según la ficha.",
   "categoria": "Suspensión",
   "marca": "Suspenflex",
   "referencia": "SF-A3320",
@@ -147,6 +152,7 @@
  {
   "sku": "SU-302",
   "producto": "Rótula de dirección",
+  "descripcion": "Rótula inferior de suspensión suministrada con tuerca.",
   "categoria": "Suspensión",
   "marca": "Suspenflex",
   "referencia": "SF-R0117",
@@ -172,6 +178,7 @@
  {
   "sku": "EL-401",
   "producto": "Batería 12V 60Ah",
+  "descripcion": "Batería libre de mantenimiento de 12 V y 60 Ah; confirma polaridad y borne para tu vehículo.",
   "categoria": "Eléctrico",
   "marca": "Voltara",
   "referencia": "VT-60-NS",
@@ -184,6 +191,7 @@
  {
   "sku": "EL-402",
   "producto": "Alternador",
+  "descripcion": "Alternador de 12 V y 90 A con polea de seis canales y conector de tres pines.",
   "categoria": "Eléctrico",
   "marca": "Voltara",
   "referencia": "VT-ALT90-S",
@@ -204,6 +212,7 @@
  {
   "sku": "RE-501",
   "producto": "Radiador",
+  "descripcion": "Radiador de aluminio y plástico con dos filas para transmisión mecánica.",
   "categoria": "Refrigeración",
   "marca": "Termocar",
   "referencia": "TC-R1102",
@@ -231,6 +240,7 @@
  {
   "sku": "RE-502",
   "producto": "Termostato",
+  "descripcion": "Termostato de apertura a 89 °C, incluye empaque.",
   "categoria": "Refrigeración",
   "marca": "Termocar",
   "referencia": "TC-T0089",
@@ -248,6 +258,7 @@
  {
   "sku": "FI-601",
   "producto": "Filtro de aire",
+  "descripcion": "Filtro de aire tipo panel de papel de alta retención.",
   "categoria": "Filtros",
   "marca": "Filtrex",
   "referencia": "FX-A2215",
@@ -276,6 +287,7 @@
  {
   "sku": "FI-602",
   "producto": "Filtro de combustible",
+  "descripcion": "Filtro de combustible metálico en línea con conexión rápida.",
   "categoria": "Filtros",
   "marca": "Filtrex",
   "referencia": "FX-C0710",
