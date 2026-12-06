@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CreditCard, Minus, Plus, Trash2 } from 'lucide-react'
-import { useQuote, mensajeCotizacion } from '../lib/quote.jsx'
+import { useQuote } from '../lib/quote.jsx'
 import { porSku } from '../lib/catalog'
+import { enviarSolicitud } from '../lib/requests.js'
 import { Cabecera, IconoCategoria } from '../components/ui.jsx'
 import { Consentimiento, Envio, Field, inputProps } from '../components/forms.jsx'
 
@@ -10,7 +11,10 @@ export function validarDatos(d, { exigirVehiculo = true } = {}) {
   const e = {}
   if (!d.nombre.trim()) e.nombre = 'Escribe tu nombre para que el asesor sepa con quién hablar.'
   if (!d.tipo) e.tipo = 'Cuéntanos si eres taller o propietario de un vehículo.'
-  if (exigirVehiculo && !d.marca.trim() && !d.placa.trim()) e.marca = 'Indica la marca y línea del vehículo o la placa.'
+  if (exigirVehiculo && !d.placa.trim() && (!d.marca.trim() || !d.linea.trim())) e.marca = 'Indica la marca y línea del vehículo o la placa.'
+  if (!d.telefono.trim() && !d.correo.trim()) e.contacto = 'Indica un teléfono o un correo para responderte.'
+  if (d.correo.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo.trim())) e.correo = 'Escribe un correo válido.'
+  if (d.telefono.trim() && (!/^\+?[\d\s()-]{7,20}$/.test(d.telefono.trim()) || d.telefono.replace(/\D/g, '').length < 7 || d.telefono.replace(/\D/g, '').length > 15)) e.telefono = 'Escribe un teléfono válido.'
   if (!d.consentimiento) e.consentimiento = 'Necesitamos tu autorización para tratar tus datos y atender la solicitud.'
   return e
 }
@@ -28,6 +32,14 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
             <option value="taller">Taller mecánico</option>
             <option value="particular">Propietario de un vehículo</option>
           </select>
+        </Field>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-5">
+        <Field id="telefono" label="Teléfono (opcional)" error={errores.telefono || errores.contacto}>
+          <input {...inputProps('telefono', errores.telefono || errores.contacto)} type="tel" autoComplete="tel" value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
+        </Field>
+        <Field id="correo" label="Correo electrónico (opcional)" error={errores.correo}>
+          <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
         </Field>
       </div>
       <fieldset className="grid gap-5">
@@ -59,8 +71,20 @@ export default function Cotizacion() {
   const [errores, setErrores] = useState({})
   const { items, datos } = q
 
-  const origen = items.length === 1 ? `#WEB-${items[0].sku.replace('-', '')}` : '#WEB-LISTA'
-  const mensaje = useMemo(() => mensajeCotizacion({ items, datos, origen }), [items, datos, origen])
+  const enviar = () => enviarSolicitud('/api/solicitudes/cotizacion', {
+    nombre: datos.nombre,
+    tipoCliente: datos.tipo === 'taller' ? 'workshop' : 'individual',
+    telefono: datos.telefono,
+    correo: datos.correo,
+    marca: datos.marca,
+    linea: datos.linea,
+    anio: datos.anio,
+    placa: datos.placa,
+    items: items.map((item) => ({ sku: item.sku, cantidad: item.qty })),
+    notas: datos.notas,
+    consentimiento: datos.consentimiento,
+    origen: q.origen,
+  })
 
   const validar = () => {
     const e = validarDatos(datos)
@@ -71,12 +95,12 @@ export default function Cotizacion() {
 
   return (
     <>
-      <Cabecera titulo="Mi cotización">
-        Revisa tu lista y envíala a un asesor. Él confirma compatibilidad, precio, disponibilidad y plazo de entrega.
+      <Cabecera titulo="Mi carrito">
+        Revisa los repuestos que agregaste y continúa para solicitar una cotización con precio, disponibilidad y plazo confirmados.
       </Cabecera>
       <div className="wrap py-10 grid gap-12 lg:grid-cols-[1.1fr_0.9fr]">
         <div>
-          <h2 className="text-2xl">Referencias</h2>
+          <h2 className="text-2xl">Repuestos</h2>
           {items.length === 0 ? (
             <div className="mt-4 border border-dashed border-[#9db0c0] rounded-lg p-8 text-center">
               <p className="font-medium">Tu lista está vacía.</p>
@@ -106,7 +130,7 @@ export default function Cotizacion() {
             </ul>
           )}
           {errores.items && <p className="err" role="alert">{errores.items}</p>}
-          <p className="mt-4 text-sm text-muted">¿Falta algo? <Link to="/pieza-especifica" className="link">Pide una pieza específica</Link>.</p>
+          <p className="mt-4 text-sm text-muted">¿Falta algo? <Link to="/pieza-especifica" className="link">Agrega una pieza específica</Link>.</p>
         </div>
 
         <form className="grid gap-6 bg-paper border border-line rounded-xl p-6 md:p-8 self-start" onSubmit={(e) => e.preventDefault()} noValidate>
@@ -114,11 +138,9 @@ export default function Cotizacion() {
           <CamposCliente datos={datos} set={q.datosSet} errores={errores} />
           <Consentimiento checked={datos.consentimiento} onChange={(v) => q.datosSet({ consentimiento: v })} error={errores.consentimiento} />
           <div>
-            <p className="label">Mensaje que se enviará</p>
-            <pre className="text-xs bg-white border border-line rounded-md p-3 whitespace-pre-wrap font-sans max-h-52 overflow-auto" aria-label="Vista previa del mensaje">{mensaje}</pre>
-            <p className="text-xs text-muted mt-1">El código <span className="mono">{origen}</span> le dice a CarSystem que viniste de la web.</p>
+            <p className="text-sm text-muted">Al enviar, tu solicitud quedará guardada para que CarSystem prepare una cotización. El precio, la disponibilidad y el plazo se confirman en esa cotización.</p>
           </div>
-          <Envio mensaje={mensaje} onValidar={validar} />
+          <Envio onEnviar={enviar} onValidar={validar} etiqueta="Enviar solicitud de cotización" />
           {items.length > 0 && (
             <div className="border-t border-line pt-5">
               <p className="text-sm text-muted mb-3">¿Ya sabes lo que necesitas? Paga en línea sin esperar la cotización.</p>

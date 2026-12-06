@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, CreditCard, Landmark, Loader2, Lock, MessageCircle, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, CreditCard, Landmark, Loader2, Lock, MessageCircle } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
+import { apiFetch } from '../lib/api.js'
 import { porSku } from '../lib/catalog'
-import { demo, useDemo } from '../lib/demoStore.js'
 import { cop } from '../lib/format.js'
 import precios from '../data/precios.json'
 import { Cabecera } from '../components/ui.jsx'
@@ -14,7 +14,7 @@ const SOLO_DIGITOS = (v, max) => v.replace(/\D/g, '').slice(0, max)
 const agrupar = (v) => v.replace(/(\d{4})(?=\d)/g, '$1 ')
 
 const FORM_VACIO = {
-  nombre: '', tipoDoc: 'CC', documento: '', correo: '', celular: '', ciudad: '', direccion: '', notas: '',
+  nombre: '', tipoCliente: 'individual', correo: '', celular: '', ciudad: '', direccion: '', notas: '',
   metodo: 'tarjeta',
   tarjeta: '', vence: '', cvv: '', titular: '',
   banco: '', personaPse: 'natural',
@@ -24,7 +24,6 @@ const FORM_VACIO = {
 function validar(f) {
   const e = {}
   if (!f.nombre.trim()) e.nombre = 'Escribe tu nombre completo o la razón social.'
-  if (f.documento.length < 5) e.documento = 'Escribe el número de documento o NIT.'
   if (!/^\S+@\S+\.\S+$/.test(f.correo)) e.correo = 'Escribe un correo válido para enviarte el comprobante.'
   if (f.celular.length !== 10) e.celular = 'Escribe un celular de 10 dígitos, sin espacios.'
   if (!f.ciudad.trim()) e.ciudad = 'Indica la ciudad.'
@@ -69,6 +68,7 @@ export default function Pago() {
   const nav = useNavigate()
   const [f, setF] = useState(() => ({ ...FORM_VACIO, nombre: q.datos.nombre, consentimiento: q.datos.consentimiento }))
   const [errores, setErrores] = useState({})
+  const [errorPedido, setErrorPedido] = useState('')
   const [estado, setEstado] = useState('editando') // editando | procesando | rechazado
   const set = (patch) => setF((s) => ({ ...s, ...patch }))
   const { items } = q
@@ -81,7 +81,7 @@ export default function Pago() {
         <div className="wrap py-10">
           <div className="border border-dashed border-[#9db0c0] rounded-lg p-8 text-center max-w-xl">
             <p className="font-medium">Tu lista está vacía.</p>
-            <p className="text-sm text-muted mt-1">Agrega referencias desde el catálogo para poder pagarlas.</p>
+            <p className="text-sm text-muted mt-1">Agrega repuestos desde el catálogo para continuar.</p>
             <Link to="/catalogo" className="btn btn-dark mt-5">Ir al catálogo</Link>
           </div>
         </div>
@@ -89,7 +89,7 @@ export default function Pago() {
     )
   }
 
-  const pagar = (e) => {
+  const pagar = async (e) => {
     e.preventDefault()
     const err = validar(f)
     setErrores(err)
@@ -98,49 +98,58 @@ export default function Pago() {
       return
     }
     setEstado('procesando')
-    setTimeout(() => {
-      // Maqueta: la tarjeta de prueba terminada en 0002 simula un rechazo.
-      if (f.metodo === 'tarjeta' && f.tarjeta.endsWith('0002')) { setEstado('rechazado'); return }
-      const id = demo.crearPedido({
-        cliente: { nombre: f.nombre.trim(), tipoDoc: f.tipoDoc, documento: f.documento, correo: f.correo, celular: f.celular, ciudad: f.ciudad.trim(), direccion: f.direccion.trim(), notas: f.notas.trim() },
-        items: items.map((i) => ({ sku: i.sku, producto: porSku(i.sku).producto, referencia: porSku(i.sku).referencia, qty: i.qty, precio: precios[i.sku] })),
-        total,
-        metodo: f.metodo === 'tarjeta' ? `Tarjeta terminada en ${f.tarjeta.slice(-4)}` : `PSE · ${f.banco}`,
-        origen: '#WEB-PAGO',
-        consentimiento: true,
+    setErrorPedido('')
+    await new Promise((resolve) => window.setTimeout(resolve, 600))
+    if (f.metodo === 'tarjeta' && f.tarjeta.endsWith('0002')) { setEstado('rechazado'); return }
+    try {
+      const response = await apiFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          nombre: f.nombre.trim(),
+          tipoCliente: f.tipoCliente,
+          correo: f.correo.trim(),
+          celular: f.celular,
+          ciudad: f.ciudad.trim(),
+          direccion: f.direccion.trim(),
+          notas: f.notas.trim(),
+          metodo: f.metodo === 'tarjeta' ? 'card' : 'pse',
+          ultimosDigitos: f.metodo === 'tarjeta' ? f.tarjeta.slice(-4) : '',
+          consentimiento: true,
+          items: items.map((item) => ({ sku: item.sku, cantidad: item.qty })),
+        }),
       })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error === 'almacenamiento_no_configurado'
+        ? 'El almacenamiento de pedidos no está configurado todavía.'
+        : data.error === 'pago_rechazado'
+          ? 'El pago fue rechazado. Verifica los datos o elige otro método.'
+          : 'No se pudo registrar el pedido. Inténtalo nuevamente.')
+      sessionStorage.setItem(`carsystem.receipt.${data.id}`, data.receiptToken)
       q.limpiar()
-      nav(`/pago/exito/${id}`, { replace: true })
-    }, 1600)
+      nav(`/pago/exito/${data.id}`, { replace: true })
+    } catch (error) {
+      setEstado('editando')
+      setErrorPedido(error.message)
+    }
   }
 
   const procesando = estado === 'procesando'
 
   return (
     <>
-      <Cabecera titulo="Pagar">Completa tus datos y elige cómo pagar. También puedes <Link to="/cotizacion" className="link">pedir la cotización por WhatsApp</Link>.</Cabecera>
+      <Cabecera titulo="Pagar">Completa tus datos y elige cómo pagar. También puedes <Link to="/cotizacion" className="link">revisar tu carrito</Link>.</Cabecera>
       <div className="wrap py-10 grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
         <form className="grid gap-8" onSubmit={pagar} noValidate>
-          <p className="flex gap-3 items-start text-sm bg-orange-tint text-orange-ink rounded-md px-4 py-3" role="note">
-            <ShieldAlert size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
-            <span><strong>Maqueta de pago.</strong> No se cobra nada ni se conecta con ninguna entidad. No escribas datos reales de tu tarjeta; sirve cualquier número de prueba, por ejemplo <span className="mono">4242 4242 4242 4242</span>. Con una tarjeta que termine en <span className="mono">0002</span> verás un pago rechazado.</span>
-          </p>
-
           <fieldset className="grid gap-5">
             <legend className="text-2xl font-display font-bold mb-1">Tus datos</legend>
             <Field id="nombre" label="Nombre completo o razón social" error={errores.nombre}>
               <input {...inputProps('nombre', errores.nombre)} autoComplete="name" value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} />
             </Field>
-            <div className="grid sm:grid-cols-[9rem_1fr] gap-5">
-              <Field id="tipoDoc" label="Documento">
-                <select {...inputProps('tipoDoc')} value={f.tipoDoc} onChange={(e) => set({ tipoDoc: e.target.value })}>
-                  <option value="CC">Cédula (CC)</option><option value="CE">Extranjería (CE)</option><option value="NIT">NIT</option>
-                </select>
-              </Field>
-              <Field id="documento" label="Número" error={errores.documento}>
-                <input {...inputProps('documento', errores.documento)} inputMode="numeric" value={f.documento} onChange={(e) => set({ documento: SOLO_DIGITOS(e.target.value, 12) })} />
-              </Field>
-            </div>
+            <Field id="tipoCliente" label="Tipo de cliente">
+              <select {...inputProps('tipoCliente')} value={f.tipoCliente} onChange={(e) => set({ tipoCliente: e.target.value })}>
+                <option value="individual">Particular</option><option value="workshop">Taller</option>
+              </select>
+            </Field>
             <div className="grid sm:grid-cols-2 gap-5">
               <Field id="correo" label="Correo electrónico" error={errores.correo} hint="Aquí llega el comprobante.">
                 <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" value={f.correo} onChange={(e) => set({ correo: e.target.value })} />
@@ -218,13 +227,14 @@ export default function Pago() {
               El pago fue rechazado (simulación). Prueba con otro número de tarjeta o elige PSE.
             </p>
           )}
+          {errorPedido && <p className="text-sm bg-bad-tint text-bad rounded-md px-4 py-3" role="alert">{errorPedido}</p>}
 
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className="btn btn-primary" disabled={procesando}>
               {procesando ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
               {procesando ? 'Procesando el pago…' : `Pagar ${cop(total)}`}
             </button>
-            <Link to="/cotizacion" className="btn btn-line"><ArrowLeft size={16} aria-hidden="true" /> Volver a mi cotización</Link>
+            <Link to="/cotizacion" className="btn btn-line"><ArrowLeft size={16} aria-hidden="true" /> Volver al carrito</Link>
           </div>
         </form>
 
@@ -236,13 +246,35 @@ export default function Pago() {
 
 export function PagoExitoso() {
   const { id } = useParams()
-  useDemo()
-  const p = demo.pedido(id)
+  const [pedido, setPedido] = useState(null)
+  const [error, setError] = useState('')
+  const [cargando, setCargando] = useState(true)
 
-  if (!p) {
+  useEffect(() => {
+    let active = true
+    async function cargar() {
+      try {
+        const token = sessionStorage.getItem(`carsystem.receipt.${id}`)
+        if (!token) throw new Error('No encontramos el comprobante en esta sesión.')
+        const response = await apiFetch(`/api/orders/${id}?token=${encodeURIComponent(token)}`)
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error('No se pudo recuperar el pedido.')
+        if (active) setPedido(data.pedido)
+      } catch (e) {
+        if (active) setError(e.message)
+      } finally {
+        if (active) setCargando(false)
+      }
+    }
+    cargar()
+    return () => { active = false }
+  }, [id])
+
+  if (cargando) return <div className="wrap py-14">Cargando comprobante…</div>
+  if (!pedido) {
     return (
       <>
-        <Cabecera titulo="Pedido no encontrado">No encontramos ese pedido en este navegador.</Cabecera>
+        <Cabecera titulo="Pedido no disponible">{error || 'No encontramos ese pedido.'}</Cabecera>
         <div className="wrap py-10"><Link to="/catalogo" className="btn btn-dark">Ir al catálogo</Link></div>
       </>
     )
@@ -260,24 +292,24 @@ export function PagoExitoso() {
 
       <div className="mt-8 bg-paper border border-line rounded-xl p-6 grid gap-6">
         <dl className="grid sm:grid-cols-3 gap-4 text-sm">
-          <div><dt className="text-muted font-semibold">Número de pedido</dt><dd className="mono font-medium mt-0.5">{p.id}</dd></div>
-          <div><dt className="text-muted font-semibold">Método</dt><dd className="font-medium mt-0.5">{p.metodo}</dd></div>
-          <div><dt className="text-muted font-semibold">Total pagado</dt><dd className="font-display text-xl font-bold num mt-0.5">{cop(p.total)}</dd></div>
+          <div><dt className="text-muted font-semibold">Número de pedido</dt><dd className="mono font-medium mt-0.5">{pedido.id}</dd></div>
+          <div><dt className="text-muted font-semibold">Método</dt><dd className="font-medium mt-0.5">{pedido.payment_method === 'card' ? 'Tarjeta' : 'PSE'} · Simulado</dd></div>
+          <div><dt className="text-muted font-semibold">Total pagado</dt><dd className="font-display text-xl font-bold num mt-0.5">{cop(pedido.total_cop)}</dd></div>
         </dl>
         <ul className="border-t border-navy">
-          {p.items.map((i) => (
+          {pedido.items.map((i) => (
             <li key={i.sku} className="py-3 border-b border-line flex justify-between gap-4 text-sm">
-              <span><span className="font-medium">{i.qty} × {i.producto}</span><span className="block mono text-xs text-muted">{i.sku} · {i.referencia}</span></span>
-              <span className="num">{cop(i.precio * i.qty)}</span>
+              <span><span className="font-medium">{i.quantity} × {i.name}</span><span className="block mono text-xs text-muted">{i.sku}</span></span>
+              <span className="num">{cop(i.unit_price_cop * i.quantity)}</span>
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted">Comprobante enviado a <strong className="text-ink">{p.cliente.correo}</strong> (simulado). Dirección de entrega: {p.cliente.direccion}, {p.cliente.ciudad}.</p>
+        <p className="text-sm text-muted">Pedido registrado para <strong className="text-ink">{pedido.full_name}</strong>. Dirección de entrega: {pedido.delivery_address}, {pedido.city}.</p>
       </div>
 
       <section className="mt-10" aria-labelledby="sigue-h">
         <h2 id="sigue-h" className="text-2xl">Qué sigue</h2>
-        <p className="mt-4 text-muted">Este es un flujo de demostración: no se envía un pedido real ni se transmiten tus datos a CarSystem. Para una compra real, solicita una cotización y un asesor confirmará precio, disponibilidad y entrega.</p>
+        <p className="mt-4 text-muted">El pago de este sitio es simulado. El pedido ya está registrado y aparecerá en el dashboard de asesores.</p>
       </section>
 
       <div className="mt-10 flex flex-wrap gap-3">

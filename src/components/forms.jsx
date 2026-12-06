@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MessageCircle } from 'lucide-react'
-import { enlaceWhatsApp } from '../lib/quote.jsx'
 import { empresa } from '../config/empresa'
 
 export function Field({ id, label, error, hint, children }) {
@@ -44,31 +42,35 @@ export function Consentimiento({ checked, onChange, error }) {
   )
 }
 
-/** Valida el formulario y abre WhatsApp con la solicitud. */
-export function Envio({ mensaje, onValidar, etiqueta = 'Enviar por WhatsApp' }) {
-  const [listo, setListo] = useState(false)
-  const url = enlaceWhatsApp(mensaje)
+export function Envio({ onEnviar, onValidar, etiqueta = 'Enviar solicitud' }) {
+  const [enviando, setEnviando] = useState(false)
+  const [errorEnvio, setErrorEnvio] = useState('')
+  const [id, setId] = useState('')
 
-  const enviar = () => {
-    if (!onValidar()) { setListo(false); return }
-    setListo(true)
-    if (url) window.open(url, '_blank', 'noopener')
+  const enviar = async () => {
+    setErrorEnvio('')
+    if (!onValidar()) return
+    setEnviando(true)
+    try {
+      const resultado = await onEnviar()
+      setId(resultado.id)
+    } catch (error) {
+      console.error('[solicitud] No se pudo enviar el formulario.', error)
+      setErrorEnvio(error.message || 'No se pudo guardar la solicitud. Inténtalo de nuevo.')
+    } finally {
+      setEnviando(false)
+    }
   }
 
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary" onClick={enviar}>
-          <MessageCircle size={18} aria-hidden="true" /> {etiqueta}
+        <button type="button" className="btn btn-primary" onClick={enviar} disabled={enviando || Boolean(id)}>
+          {enviando ? 'Guardando…' : id ? 'Solicitud guardada' : etiqueta}
         </button>
       </div>
-      {!url && (
-        <p className="text-sm text-orange-ink bg-orange-tint rounded-md px-3 py-2" role="status">
-          El número de WhatsApp de CarSystem aún no está configurado. Puedes contactarnos por teléfono desde la sección de contacto.
-        </p>
-      )}
-      {listo && url && <p className="text-sm text-ok" role="status">Abrimos WhatsApp con tu solicitud. Un asesor la confirmará en horario de atención.</p>}
-      {listo && !url && <p className="text-sm text-ok" role="status">Tu solicitud está lista para enviar al asesor.</p>}
+      {errorEnvio && <p className="err" role="alert">{errorEnvio}</p>}
+      {id && <p className="text-sm text-ok" role="status">Tu solicitud quedó guardada. Referencia: <span className="mono">{id.slice(0, 8).toUpperCase()}</span>.</p>}
     </div>
   )
 }

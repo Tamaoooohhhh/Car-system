@@ -31,6 +31,7 @@ export default function Producto() {
           </div>
           <h1 className="mt-5 text-4xl md:text-5xl">{p.producto}</h1>
           <p className="mt-2 text-lg text-muted">{p.marca} · <span className="mono">{p.referencia}</span></p>
+          <p className="mt-4 max-w-[65ch] text-muted">{p.descripcion || p.especificacion}</p>
 
           <dl className="mt-8 border-t border-navy">
             {filas.map(([k, v]) => (
@@ -49,7 +50,7 @@ export default function Producto() {
           <h2 className="text-xl">Solicita tu cotización</h2>
           <p className="text-sm text-muted flex gap-2"><Info size={18} className="shrink-0 mt-0.5" aria-hidden="true" /> Precio, disponibilidad y plazo de entrega se confirman en la cotización.</p>
           <BotonAgregar sku={p.sku} />
-          <Link to="/cotizacion" className="btn btn-line">Ver mi lista</Link>
+          <Link to="/cotizacion" className="btn btn-line">Ver mi carrito</Link>
         </aside>
       </div>
 

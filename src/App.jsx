@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import SiteLayout from './components/SiteLayout.jsx'
 import AssessorLogin from './pages/AssessorLogin.jsx'
+import DashboardAsesores from './pages/DashboardAsesores.jsx'
+import Perfil from './pages/Perfil.jsx'
 import Inicio from './pages/Inicio.jsx'
 import Catalogo from './pages/Catalogo.jsx'
 import Producto from './pages/Producto.jsx'
@@ -26,6 +28,7 @@ export default function App() {
       <Routes>
         <Route element={<SiteLayout />}>
           <Route index element={<Inicio />} />
+          <Route path="perfil" element={<Perfil />} />
           <Route path="catalogo" element={<Catalogo />} />
           <Route path="catalogo/:sku" element={<Producto />} />
           <Route path="cotizacion" element={<Cotizacion />} />
@@ -38,7 +41,9 @@ export default function App() {
           <Route path="privacidad" element={<Privacidad />} />
           <Route path="*" element={<NoEncontrada />} />
         </Route>
+        <Route path="ingresar" element={<AssessorLogin />} />
         <Route path="asesores" element={<AssessorLogin />} />
+        <Route path="dashboard-asesores/*" element={<DashboardAsesores />} />
       </Routes>
     </>
   )

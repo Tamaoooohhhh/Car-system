@@ -28,7 +28,7 @@ export function BotonAgregar({ sku, small }) {
       aria-pressed={dentro}
     >
       {dentro ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
-      {dentro ? 'En tu cotización' : 'Agregar a mi cotización'}
+      {dentro ? 'En tu carrito' : 'Agregar al carrito'}
     </button>
   )
 }
@@ -50,7 +50,7 @@ export function TarjetaProducto({ p, nota }) {
         </h3>
         <p className="text-sm text-muted mt-1">{p.marca} · <span className="mono">{p.referencia}</span></p>
       </div>
-      <p className="text-sm text-muted">{p.especificacion}</p>
+      <p className="text-sm text-muted">{p.descripcion || p.especificacion}</p>
       {nota && <p className="text-xs font-medium text-teal-ink">{nota}</p>}
       <div className="mt-auto flex items-center justify-between gap-2 pt-2 relative z-10">
         <span className="chip chip-neutral">Garantía {p.garantiaMeses} meses</span>

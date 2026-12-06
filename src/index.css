@@ -122,6 +122,8 @@ a { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 .dot { width: 6px; height: 6px; border-radius: 99px; background: #6b7f91; display: inline-block; animation: blink 1.2s infinite; }
 .dot:nth-child(2) { animation-delay: .15s; }
 .dot:nth-child(3) { animation-delay: .3s; }
+@keyframes chat-message-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.chat-message-entry { animation: chat-message-in .2s ease-out both; }
 
 }
 

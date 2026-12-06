@@ -86,8 +86,10 @@ export function Privacidad() {
         <Seccion titulo="Tus derechos">
           <p>Puedes conocer, actualizar y rectificar tus datos, pedir que se suprima tu información y revocar tu autorización. Para hacerlo, contacta a CarSystem por los canales de atención.</p>
         </Seccion>
-        <Seccion titulo="El simulador de WhatsApp">
-          <p>El simulador de la demo guarda las conversaciones solo en tu navegador. No se envían a WhatsApp ni a ningún CRM real.</p>
+        <Seccion titulo="El asistente y las solicitudes del sitio">
+          <p>El historial del asistente se conserva en el almacenamiento local de este navegador para que no se pierda al recargar la página. Puedes borrarlo desde el propio chat. Los mensajes se envían al proveedor del modelo de lenguaje para generar respuestas.</p>
+          <p>El asistente solo prepara un borrador de cotización después de que autorizas el tratamiento de tus datos. El borrador no se guarda en el servidor hasta que lo revisas y envías. Al enviarlo, el nombre, medio de contacto, vehículo y piezas solicitadas se almacenan en la base de datos de CarSystem para gestionar la solicitud.</p>
+          <p>El formulario de registro de talleres también guarda los datos enviados en esa base de datos. No incluyas cédulas, datos de tarjetas ni contraseñas en el chat o en los formularios.</p>
         </Seccion>
       </div>
     </>

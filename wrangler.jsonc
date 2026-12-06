@@ -2,5 +2,13 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "carsystem-demo",
   "pages_build_output_dir": "./dist",
-  "compatibility_date": "2025-03-10"
+  "compatibility_date": "2025-03-10",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "carsystem",
+      "database_id": "a7ec3050-8634-48c5-be90-56da2347582e",
+      "migrations_dir": "migrations"
+    }
+  ]
 }
