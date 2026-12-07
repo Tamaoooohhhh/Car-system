@@ -77,7 +77,6 @@ const SUGERENCIAS = [
 export default function AssistantWidget({
   user = null,
   authLoading = false,
-  abrirEnPiezaEspecifica = false,
   origenSolicitud = 'assistant',
 }) {
   const quote = useQuote()
@@ -109,10 +108,6 @@ export default function AssistantWidget({
     setVerHistorial(false)
     setScopeCargado(storageKey)
   }, [accountId, authLoading, storageKey])
-
-  useEffect(() => {
-    if (abrirEnPiezaEspecifica) setAbierto(true)
-  }, [abrirEnPiezaEspecifica])
 
   useEffect(() => {
     if (authLoading || scopeCargado !== storageKey) return
@@ -573,7 +568,7 @@ export default function AssistantWidget({
             </div>
           )}
 
-          {!accountId && !verHistorial && <p className="border-t border-line bg-paper px-3 py-2 text-xs text-muted">
+          {!authLoading && !user && !verHistorial && <p className="border-t border-line bg-paper px-3 py-2 text-xs text-muted">
             Inicia sesión o crea una cuenta para conservar el historial entre sesiones. Este chat de invitado dura solo en esta pestaña.
           </p>}
 

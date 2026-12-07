@@ -4,31 +4,6 @@ import { useCatalog } from '../lib/catalog-store.jsx'
 import { empresa } from '../config/empresa'
 import { BloquePieza, IconoCategoria } from '../components/ui.jsx'
 
-function ListaEjemplo({ productos }) {
-  return (
-    <div className="bg-white border border-line rounded-xl shadow-[0_18px_40px_-24px_rgba(7,50,90,0.45)] enter-late" aria-label="Productos destacados del catálogo">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-        <span className="font-display font-bold text-lg">Del catálogo</span>
-        <span className="chip chip-info">{productos.length} referencias</span>
-      </div>
-      <ul>
-        {productos.map((p) => (
-          <li key={p.sku} className="flex items-center gap-4 px-5 py-4 border-b border-line last:border-0">
-            <span className="grid place-items-center size-10 rounded-md bg-teal-tint text-teal-ink shrink-0"><IconoCategoria categoria={p.categoria} size={20} /></span>
-            <div className="min-w-0 grow">
-              <p className="font-semibold leading-tight truncate">{p.producto}</p>
-              <p className="text-xs text-muted mono mt-0.5">{p.sku} · {p.referencia}</p>
-            </div>
-            <span className="chip chip-neutral shrink-0">Consultar</span>
-          </li>
-        ))}
-      </ul>
-      {!productos.length && <p className="p-5 text-sm text-muted">Cargando catálogo…</p>}
-      <div className="px-5 py-4 bg-paper rounded-b-xl text-sm text-muted">Precio final, disponibilidad y entrega se confirman con un asesor.</div>
-    </div>
-  )
-}
-
 const PASOS = [
   { Icon: ClipboardList, t: 'Arma tu lista', d: 'Elige las referencias del catálogo o cuéntanos qué necesitas. Si no conoces la referencia, dinos el vehículo.' },
   { Icon: UserRoundCheck, t: 'Un asesor la revisa', d: 'Validamos la compatibilidad con tu vehículo y consultamos disponibilidad, también de piezas bajo pedido.' },
@@ -37,12 +12,11 @@ const PASOS = [
 
 export default function Inicio() {
   const { productos, categorias, loading, error } = useCatalog()
-  const destacados = productos.slice(0, 3)
   return (
     <>
       <section className="border-b border-line">
-        <div className="wrap py-14 md:py-20 grid gap-12 lg:grid-cols-[1.05fr_0.95fr] items-center">
-          <div className="enter">
+        <div className="wrap py-14 md:py-20">
+          <div className="enter max-w-3xl">
             <h1 className="text-[2.3rem] md:text-5xl lg:text-[3.4rem] leading-[1.05]">
               Repuestos para talleres y propietarios, cotizados por un asesor que conoce el oficio.
             </h1>
@@ -54,7 +28,6 @@ export default function Inicio() {
               <Link to="/pieza-especifica" className="btn btn-line">Pedir una pieza específica</Link>
             </div>
           </div>
-          <ListaEjemplo productos={destacados} />
         </div>
       </section>
 

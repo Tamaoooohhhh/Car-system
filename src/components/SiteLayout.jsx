@@ -196,7 +196,6 @@ export default function SiteLayout() {
       <AssistantWidget
         user={user}
         authLoading={authLoading}
-        abrirEnPiezaEspecifica={pathname === '/pieza-especifica'}
         origenSolicitud={pathname === '/pieza-especifica' ? 'specific_part' : 'assistant'}
       />
     </>

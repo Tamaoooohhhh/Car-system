@@ -27,15 +27,15 @@ export default function PiezaEspecifica() {
             </div>
           </div>
         </section>
-        <section className="rounded-xl border border-line bg-paper p-6 md:p-8" aria-labelledby="pieza-chat-heading">
+        <section className="self-start rounded-xl border border-line bg-paper p-6" aria-labelledby="pieza-chat-heading">
           <div className="flex items-start gap-4">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-teal-tint text-teal-ink">
               <MessageCircle size={22} aria-hidden="true" />
             </span>
             <div>
               <h2 id="pieza-chat-heading" className="text-xl font-semibold">Conversa con el asistente</h2>
-              <p className="mt-2 text-sm text-muted">
-                El chat se abrirá automáticamente. Escribe qué pieza buscas y el asistente te guiará; también puedes volver a abrirlo con el botón «¿Te ayudamos?».
+              <p className="mt-1.5 text-sm leading-relaxed text-muted">
+                Abre el chat con el botón «¿Te ayudamos?» en la esquina inferior derecha. Escribe qué pieza buscas y el asistente te guiará paso a paso para preparar tu solicitud.
               </p>
             </div>
           </div>
