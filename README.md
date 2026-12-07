@@ -23,14 +23,14 @@ CarSystem digitaliza el ciclo completo de venta de repuestos: el cliente explora
 
 | Módulo | Descripción |
 |---|---|
-| 🛒 **Catálogo en vivo** | Productos y precios leídos directamente de Google Sheets, con galería de imágenes hasta 16:9 servidas desde un bucket público de Cloudflare R2. Si la fuente no está disponible, la tienda lo indica en lugar de mostrar datos desactualizados. |
+| 🛒 **Catálogo en vivo** | Productos y precios leídos directamente de Google Sheets (`productos`, columnas `A:K` con `image_url` / `imagen_url`), con galería de imágenes 16:9 servidas desde un bucket público de Cloudflare R2. Si la fuente no está disponible, la tienda lo indica en lugar de mostrar datos desactualizados. |
 | 📝 **Cotizaciones** | Carrito de cotización con tres orígenes (web, pieza específica, asistente). Cada envío guarda persona, vehículo, consentimiento de datos y artículos en D1, y agrega filas a las pestañas `clientes` y `cotizaciones` de Sheets. |
 | 💳 **Compras simuladas** | Checkout con tarjeta o PSE. Solo se persiste método de pago y estado: nunca números de tarjeta, vencimientos ni códigos. Recibo verificable por token firmado. |
-| 🤖 **Asistente con LLM** | Chat flotante alimentado por Groq. Solo puede usar herramientas de su canal (allowlist validada en el servidor), nunca inventa precios ni existencias, y prepara el formulario de cotización sin enviar nada: la persona confirma y envía. |
-| 👥 **Bandeja humana** | El asesor toma la conversación (el bot se calla), responde, finaliza y reactiva. El cliente califica la atención al cierre. |
-| 🔔 **Recordatorios push** | Si una conversación abierta lleva 24 h sin mensajes, un Worker programado envía una notificación web cifrada (VAPID) para retomar el asistente. Control global desde el dashboard. |
+| 🤖 **Asistente con LLM** | Chat flotante alimentado por Groq en texto natural plano (sin Markdown). Usa herramientas validadas en servidor, consulta disponibilidad cualitativa desde `inventario` sin exponer cifras exactas de unidades, nunca inventa precios y prepara el formulario de cotización para que la persona confirme y envíe. |
+| 👥 **Bandeja humana** | El asesor toma la conversación (el bot se calla), responde, finaliza, reactiva o elimina chats (borrándolos tanto de D1 como del historial del cliente). El cliente califica la atención al cierre. |
+| 🔔 **Recordatorios push** | Si una conversación abierta lleva 10 h o 20 h sin respuesta, un Worker programado envía notificaciones web cifradas (VAPID) en dos etapas para retomar el asistente. Control global desde el dashboard. |
 | 🔐 **Cuentas y seguridad** | Registro unificado de clientes y talleres, sesiones firmadas (8 h), contraseñas con PBKDF2-SHA-256 (100 000 iteraciones) y bloqueo progresivo ante intentos fallidos (1 → 3 → 5 → 10 min → 1 h). |
-| 📊 **Dashboard de asesores** | Métricas, pedidos, cotizaciones, gastos con categorías, bandeja de chats, edición del catálogo en Sheets e interruptor de recordatorios. |
+| 📊 **Dashboard de asesores** | Analítica operativa con tiempos exactos de respuesta en `ms`/`s` (Chatbot vs. Asesor humano), embudo de conversión, Copiloto IA interno (consulta todas las pestañas de Sheets y D1 con protección anti-injection), gestión de campañas (`campanas` en Sheets), pedidos, cotizaciones (con borrado), gastos, catálogo e interruptor de recordatorios. |
 
 ## 🏗️ Arquitectura
 
@@ -154,13 +154,13 @@ node scripts/test-google-sheets.mjs     # integración real con Sheets
 │   ├── [[path]].js            API completa: auth, pedidos, chats, dashboard
 │   └── _lib/                  Google Sheets, política de tools, push
 ├── workers/                   Worker de recordatorios + Web Push (VAPID)
-├── migrations/                Esquema y migraciones de D1 (0001–0009)
+├── migrations/                Esquema y migraciones de D1 (0001–0011)
 ├── public/service-worker.js   Notificaciones del navegador
 ├── scripts/                   Build de datos, despliegue y pruebas
 ├── server/                    Servidor Express local de demostración del bot
 ├── src/
 │   ├── pages/                 Tienda, login, perfil y dashboard de asesores
-│   ├── components/            Layout, asistente de chat y UI compartida
+│   ├── components/            Layout, asistente, analítica, campañas, copiloto y UI compartida
 │   ├── lib/                   API, catálogo, cotización, auth, métricas
 │   ├── demo/                  CRM de demostración con datos fijos
 │   ├── config/empresa.js      Datos corporativos (única fuente)
