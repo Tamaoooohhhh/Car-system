@@ -16,13 +16,13 @@ export function CatalogProvider({ children }) {
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !Array.isArray(data.productos)) {
         throw new Error(data.error === 'google_sheets_no_configurado'
-          ? 'El catálogo de Google Sheets no está configurado.'
-          : 'No se pudo consultar el catálogo de Google Sheets.')
+          ? 'El catálogo no está configurado en este momento.'
+          : 'No se pudo consultar el catálogo.')
       }
       setProductos(data.productos)
     } catch (cause) {
       setProductos([])
-      setError(cause.message || 'No se pudo consultar el catálogo de Google Sheets.')
+      setError(cause.message || 'No se pudo consultar el catálogo.')
     } finally {
       setLoading(false)
     }

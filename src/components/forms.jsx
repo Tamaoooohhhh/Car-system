@@ -57,7 +57,7 @@ export function Envio({ onEnviar, onValidar, etiqueta = 'Enviar solicitud' }) {
       const resultado = await onEnviar()
       setId(resultado.id)
       if (resultado.sheetsSync === false) {
-        setAviso('La solicitud quedó guardada, pero no se sincronizó con la hoja. No la reenvíes; contacta a un asesor para verificarla.')
+        setAviso('La solicitud quedó guardada, pero no se sincronizó con el catálogo interno. No la reenvíes; contacta a un asesor para verificarla.')
       }
     } catch (error) {
       console.error('[solicitud] No se pudo enviar el formulario.', error)

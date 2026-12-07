@@ -9,7 +9,7 @@ export default function Producto() {
   const { sku } = useParams()
   const { productos, loading, error, recargar, porSku } = useCatalog()
   const p = porSku(sku)
-  if (loading) return <main className="wrap py-12" role="status">Consultando Google Sheets…</main>
+  if (loading) return <main className="wrap py-12" role="status">Cargando catálogo…</main>
   if (error) return <main className="wrap py-12" role="alert">
     <p>{error} No se mostrarán datos locales desactualizados.</p>
     <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>
@@ -22,10 +22,10 @@ export default function Producto() {
     ['Marca', p.marca],
     ['Referencia del fabricante', <span className="mono">{p.referencia}</span>],
     ['Categoría', p.categoria],
-    ['Precio de lista', p.precioCop === null ? 'No indicado en la hoja' : cop(p.precioCop)],
+    ['Precio de lista', p.precioCop === null ? 'No indicado en el catálogo' : cop(p.precioCop)],
     ['Especificación', p.especificacion],
     ['Compatibilidad', p.compatibilidad],
-    ['Garantía', p.garantiaMeses === null ? 'No indicada en la hoja' : `${p.garantiaMeses} meses`],
+    ['Garantía', p.garantiaMeses === null ? 'No indicada en el catálogo' : `${p.garantiaMeses} meses`],
   ]
 
   return (
@@ -56,7 +56,7 @@ export default function Producto() {
 
         <aside className="lg:sticky lg:top-24 self-start bg-paper border border-line rounded-xl p-6 grid gap-4" aria-label="Solicitar cotización">
           <h2 className="text-xl">Solicita tu cotización</h2>
-          <p className="text-sm text-muted flex gap-2"><Info size={18} className="shrink-0 mt-0.5" aria-hidden="true" /> El precio mostrado proviene de Google Sheets. La disponibilidad y el plazo se confirman en la cotización.</p>
+          <p className="text-sm text-muted flex gap-2"><Info size={18} className="shrink-0 mt-0.5" aria-hidden="true" /> El precio mostrado proviene del catálogo. La disponibilidad y el plazo se confirman en la cotización.</p>
           <BotonAgregar sku={p.sku} />
           <Link to="/cotizacion" className="btn btn-line">Ver mi carrito</Link>
         </aside>

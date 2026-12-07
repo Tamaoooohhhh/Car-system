@@ -26,7 +26,7 @@ export default function Catalogo() {
   return (
     <>
       <Cabecera titulo="Catálogo de referencia">
-        Información actualizada desde Google Sheets. La compatibilidad y las especificaciones se muestran tal como están registradas.
+        Información actualizada del catálogo. La compatibilidad y las especificaciones se muestran tal como están registradas.
       </Cabecera>
 
       <section className="wrap py-10" aria-label="Buscar en el catálogo">
@@ -50,7 +50,7 @@ export default function Catalogo() {
           )}
         </div>
 
-        {loading && <p className="mt-6 text-sm text-muted" role="status">Consultando Google Sheets…</p>}
+        {loading && <p className="mt-6 text-sm text-muted" role="status">Cargando catálogo…</p>}
         {error && <div className="mt-6 rounded-lg border border-line bg-white p-5" role="alert">
           <p>{error} La tienda no muestra datos locales desactualizados.</p>
           <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>

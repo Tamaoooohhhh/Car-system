@@ -94,7 +94,7 @@ export default function Cotizacion() {
   const validar = () => {
     const e = validarDatos(datos)
     if (items.length === 0 && !datos.notas.trim()) e.items = 'Agrega al menos una referencia o describe en las notas lo que necesitas.'
-    if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) e.items = 'Una referencia ya no está en el catálogo de Google Sheets. Actualiza el catálogo antes de enviar.'
+    if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) e.items = 'Una referencia ya no está en el catálogo. Actualiza el catálogo antes de enviar.'
     setErrores(e)
     return Object.keys(e).length === 0
   }

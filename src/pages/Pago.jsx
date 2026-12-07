@@ -97,7 +97,7 @@ export default function Pago() {
   const pagar = async (e) => {
     e.preventDefault()
     const err = validar(f)
-    if (!productosConPrecio) err.items = 'No se puede calcular el pedido con seguridad sin precios vigentes de Google Sheets.'
+    if (!productosConPrecio) err.items = 'No se puede calcular el pedido con seguridad sin precios vigentes del catálogo.'
     setErrores(err)
     if (Object.keys(err).length) {
       document.getElementById(Object.keys(err)[0])?.focus()
@@ -147,7 +147,7 @@ export default function Pago() {
       <div className="wrap py-10 grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
         <form className="grid gap-8" onSubmit={pagar} noValidate>
           {(cargandoCatalogo || errorCatalogo || !productosConPrecio) && <div className="rounded-lg border border-line bg-white p-4 text-sm" role={errorCatalogo ? 'alert' : 'status'}>
-            <p>{cargandoCatalogo ? 'Consultando los precios vigentes en Google Sheets…' : errorCatalogo || 'Alguna referencia no tiene un precio vigente en Google Sheets. El pedido no se puede cobrar hasta confirmarlo.'}</p>
+            <p>{cargandoCatalogo ? 'Consultando los precios vigentes del catálogo…' : errorCatalogo || 'Alguna referencia no tiene un precio vigente en el catálogo. El pedido no se puede cobrar hasta confirmarlo.'}</p>
             {errorCatalogo && <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>}
           </div>}
           {errores.items && <p className="text-sm text-bad" role="alert">{errores.items}</p>}

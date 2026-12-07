@@ -23,7 +23,7 @@ function ListaEjemplo({ productos }) {
           </li>
         ))}
       </ul>
-      {!productos.length && <p className="p-5 text-sm text-muted">Consultando Google Sheets…</p>}
+      {!productos.length && <p className="p-5 text-sm text-muted">Cargando catálogo…</p>}
       <div className="px-5 py-4 bg-paper rounded-b-xl text-sm text-muted">Precio final, disponibilidad y entrega se confirman con un asesor.</div>
     </div>
   )
@@ -77,7 +77,7 @@ export default function Inicio() {
           <div>
             <h2 id="cat-h" className="text-3xl md:text-4xl">Líneas de repuestos</h2>
             <p className="mt-4 text-muted max-w-[44ch]">
-              {loading ? 'Consultando el catálogo en Google Sheets…' : error ? 'El catálogo no está disponible en este momento.' : `${productos.length} referencias activas, con información tomada directamente de Google Sheets.`}
+              {loading ? 'Cargando el catálogo…' : error ? 'El catálogo no está disponible en este momento.' : `${productos.length} referencias activas, con información actualizada del catálogo.`}
             </p>
             <Link to="/catalogo" className="btn btn-dark mt-6">Ver todas las referencias</Link>
           </div>
