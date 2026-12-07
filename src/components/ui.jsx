@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Cog, Disc3, Filter, MoveVertical, Plus, Thermometer, Zap } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuote } from '../lib/quote.jsx'
 import { empresa } from '../config/empresa'
 import { cop } from '../lib/format.js'
@@ -19,15 +19,32 @@ export function IconoCategoria({ categoria, size = 22 }) {
   return <I size={size} strokeWidth={1.75} aria-hidden="true" />
 }
 
+function normalizarUrlImagen(raw) {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || /[\r\n\t"'<>]/.test(trimmed)) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
 export function urlsImagenes(p) {
   if (!p) return []
-  if (Array.isArray(p.imagenes)) return p.imagenes.filter((url) => typeof url === 'string' && url.startsWith('https://'))
-  if (typeof p.imagenUrl !== 'string') return []
-  return p.imagenUrl.split('|').map((url) => url.trim()).filter((url) => url.startsWith('https://'))
+  if (Array.isArray(p.imagenes)) return p.imagenes.map(normalizarUrlImagen).filter(Boolean)
+  const raw = typeof p.imagenUrl === 'string'
+    ? p.imagenUrl
+    : (typeof p.imageUrl === 'string' ? p.imageUrl : (typeof p.image_url === 'string' ? p.image_url : ''))
+  if (!raw) return []
+  return raw.split(/[\|\n]+/).map(normalizarUrlImagen).filter(Boolean)
 }
 
 function ImagenConRespaldo({ src, alt, className = '', alFallar }) {
   const [fallo, setFallo] = useState(false)
+  useEffect(() => { setFallo(false) }, [src])
   if (!src || fallo) return null
   return (
     <img

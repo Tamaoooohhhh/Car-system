@@ -39,17 +39,19 @@ const PRODUCT_HEADERS = [
   'proveedor',
   'imagen_url',
 ]
+const PRODUCT_IMAGE_HEADERS = new Set(['imagen_url', 'image_url'])
 const PUBLIC_PRODUCT_HEADERS = [
   ...PRODUCT_HEADERS.slice(0, 9),
   PRODUCT_HEADERS[10],
 ]
 
 export class GoogleSheetsError extends Error {
-  constructor(code, status = 0) {
+  constructor(code, status = 0, detail = '') {
     super(code)
     this.name = 'GoogleSheetsError'
     this.code = code
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -144,8 +146,10 @@ async function sheetsRequest(config, token, path, init, fetcher) {
       ...(init?.headers || {}),
     },
   })
-  const data = await response.json()
-  if (!response.ok) throw new GoogleSheetsError('google_sheets_request_failed', response.status)
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new GoogleSheetsError('google_sheets_request_failed', response.status, data?.error?.message || '')
+  }
   return data
 }
 
@@ -176,14 +180,14 @@ function text(value, maxLength) {
 
 const MAX_IMAGENES_PRODUCTO = 3
 
-// Acepta hasta 3 URLs separadas por "|". Cada una debe ser https con pathname
-// imprimible (sin espacios ni comillas) para evitar inyección en atributos HTML.
+// Acepta hasta 3 URLs separadas por "|" o saltos de línea. Cada una debe ser https
+// sin credenciales ni caracteres peligrosos para evitar inyección en atributos HTML.
 export function parseImagenesProducto(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return []
   const urls = []
-  for (const parte of raw.split('|')) {
+  for (const parte of raw.split(/[\|\n]+/)) {
     const url = parte.trim()
-    if (!url) continue
+    if (!url || /[\r\n\t"'<>]/.test(url)) continue
     let parsed
     try {
       parsed = new URL(url)
@@ -191,8 +195,9 @@ export function parseImagenesProducto(raw) {
       continue
     }
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) continue
-    if (/[\s"'<>]/.test(url)) continue
-    if (urls.length < MAX_IMAGENES_PRODUCTO && !urls.includes(parsed.toString())) urls.push(parsed.toString())
+    const normalized = parsed.toString()
+    if (/[\s"'<>]/.test(normalized)) continue
+    if (urls.length < MAX_IMAGENES_PRODUCTO && !urls.includes(normalized)) urls.push(normalized)
   }
   return urls
 }
@@ -204,6 +209,7 @@ function imagenesColumna(urls) {
 function mapProducts(values, headers, includeSupplier) {
   const rows = values?.[0]?.values || []
   assertHeaders(rows, headers, 'productos')
+  const imageIndex = headers.findIndex((header) => PRODUCT_IMAGE_HEADERS.has(header))
 
   const seen = new Set()
   const products = []
@@ -239,7 +245,9 @@ function mapProducts(values, headers, includeSupplier) {
       compatibilidad: text(cell(row, 6), 500),
       especificacion: text(cell(row, 7), 500),
       garantiaMeses,
-      imagenUrl: imagenesColumna(parseImagenesProducto(String(cell(row, 10) ?? ''))) || null,
+      imagenUrl: imageIndex >= 0
+        ? imagenesColumna(parseImagenesProducto(String(cell(row, imageIndex) ?? ''))) || null
+        : null,
     }
     if (includeSupplier) product.proveedor = text(cell(row, 9), 120)
     products.push(product)
@@ -249,21 +257,33 @@ function mapProducts(values, headers, includeSupplier) {
 
 export function mapProductValues(valueRanges) {
   const values = valueRanges?.[0]?.values || []
-  const ancho = values[0]?.length || 0
-  // El ancho debe coincidir con un formato conocido: 9 (público), 10 (con proveedor) o 11 (con imágenes).
+  const headerRow = values[0] || []
+  const ancho = headerRow.length || 0
+  // El ancho debe coincidir con un formato conocido: 9 (público), 10 (con proveedor o imagen) o 11 (completo).
   if (![9, 10, 11].includes(ancho)) throw new GoogleSheetsError('google_sheets_productos_headers_invalid')
-  const headers = ancho === PRODUCT_HEADERS.length ? PRODUCT_HEADERS : PUBLIC_PRODUCT_HEADERS.slice(0, ancho)
-  return mapProducts(valueRanges, headers, ancho === PRODUCT_HEADERS.length)
+  if (ancho === PRODUCT_HEADERS.length) {
+    const headerK = String(headerRow[10] || '').trim().toLowerCase()
+    if (!PRODUCT_IMAGE_HEADERS.has(headerK)) throw new GoogleSheetsError('google_sheets_productos_headers_invalid')
+    return mapProducts(valueRanges, [...PRODUCT_HEADERS.slice(0, 10), headerK], true)
+  }
+  if (ancho === 10) {
+    const headerJ = String(headerRow[9] || '').trim().toLowerCase()
+    if (PRODUCT_IMAGE_HEADERS.has(headerJ)) {
+      return mapProducts(valueRanges, [...PRODUCT_HEADERS.slice(0, 9), headerJ], false)
+    }
+    return mapProducts(valueRanges, PRODUCT_HEADERS.slice(0, 10), true)
+  }
+  return mapProducts(valueRanges, PUBLIC_PRODUCT_HEADERS.slice(0, ancho), false)
 }
 
 export async function readProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  // Lectura compatible: si la hoja aún no tiene la columna imagen_url (K), se lee sin ella.
-  const { conImagen } = await columnasProductos(config, token, fetcher)
+  // Lectura compatible: si la hoja aún no tiene la columna imagen_url / image_url (K), se lee sin ella.
+  const { conImagen, columnHeaders } = await columnasProductos(config, token, fetcher)
   const queryRange = conImagen ? 'productos!A:K' : 'productos!A:I'
   const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
-  const products = mapProducts(response.valueRanges, conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 9), conImagen)
+  const products = mapProducts(response.valueRanges, conImagen ? columnHeaders : PRODUCT_HEADERS.slice(0, 9), conImagen)
     .map(({ proveedor, ...publico }) => publico)
   if (!products.length) throw new GoogleSheetsError('google_sheets_catalog_empty')
   return products
@@ -272,10 +292,9 @@ export async function readProductCatalog(env, fetcher = fetch) {
 export async function readManagedProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  const { conImagen } = await columnasProductos(config, token, fetcher)
+  const { conImagen, columnHeaders } = await columnasProductos(config, token, fetcher)
   const queryRange = conImagen ? 'productos!A:K' : 'productos!A:J'
   const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
-  const columnHeaders = conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 10)
   const products = mapProducts(response.valueRanges, columnHeaders, true)
   if (!products.length) throw new GoogleSheetsError('google_sheets_catalog_empty')
   return products
@@ -298,7 +317,7 @@ function productValues(product) {
   return row
 }
 
-// Detecta si la pestaña productos ya tiene la columna imagen_url (K).
+// Detecta si la pestaña productos ya tiene la columna imagen_url / image_url (K).
 // Lee la fila 1 completa (A1:K1): con rango de una sola columna K1 no llegaba.
 async function columnasProductos(config, token, fetcher) {
   const headers = await sheetsRequest(
@@ -309,8 +328,9 @@ async function columnasProductos(config, token, fetcher) {
     fetcher,
   )
   const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
-  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
-  const columnHeaders = conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 10)
+  const headerK = String(headerRow[10] || '').trim().toLowerCase()
+  const conImagen = PRODUCT_IMAGE_HEADERS.has(headerK)
+  const columnHeaders = conImagen ? [...PRODUCT_HEADERS.slice(0, 10), headerK] : PRODUCT_HEADERS.slice(0, 10)
   const rangoLectura = conImagen ? 'productos!A:K' : 'productos!A:J'
   const rangoEscritura = conImagen ? 'productos!A:K' : 'productos!A:J'
   return { conImagen, columnHeaders, rangoLectura, rangoEscritura }
@@ -442,4 +462,237 @@ export async function appendQuoteToGoogleSheets(env, record, fetcher = fetch) {
   const rows = quoteRows({ ...record, client })
   if (!matchingIds.length) await appendValues(config, token, 'clientes!A:L', [rows.clientRow], fetcher)
   await appendValues(config, token, 'cotizaciones!A:I', rows.quoteRows, fetcher)
+}
+
+const CAMPANA_HEADERS = [
+  'campana_id',
+  'nombre',
+  'canal',
+  'tipo',
+  'fecha_inicio',
+  'fecha_fin',
+  'objetivo_declarado',
+  'inversion_cop',
+  'publicaciones',
+  'alcance',
+  'interacciones',
+  'clics',
+  'mensajes_recibidos_plataforma',
+  'contactos_registrados',
+  'cotizaciones_con_origen',
+  'ventas_con_origen',
+  'valor_ventas_con_origen_cop',
+  'nota_medicion',
+]
+
+function numberOrZero(value) {
+  if (value === '' || value === null || value === undefined) return 0
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+function mapCampaignRows(rows) {
+  const headerRow = (rows?.[0] || []).map((v) => String(v).trim().toLowerCase())
+  const conEstado = headerRow[18] === 'estado'
+  const expected = conEstado ? [...CAMPANA_HEADERS, 'estado'] : CAMPANA_HEADERS
+  if (headerRow.length < CAMPANA_HEADERS.length || expected.some((h, i) => headerRow[i] !== h)) {
+    throw new GoogleSheetsError('google_sheets_campanas_headers_invalid')
+  }
+  const items = []
+  for (let i = 1; i < (rows?.length || 0); i += 1) {
+    const row = rows[i] || []
+    const campanaId = text(cell(row, 0), 32)
+    const nombre = text(cell(row, 1), 160)
+    if (!campanaId && !nombre) continue
+    const fechaInicio = text(cell(row, 4), 20)
+    const fechaFin = text(cell(row, 5), 20)
+    const rawEstado = conEstado ? text(cell(row, 18), 32) : ''
+    const today = new Date().toISOString().slice(0, 10)
+    const estadoCalculado = rawEstado || (fechaFin && fechaFin < today ? 'Finalizada' : fechaInicio && fechaInicio > today ? 'Programada' : 'Activa')
+    items.push({
+      campanaId,
+      nombre,
+      canal: text(cell(row, 2), 80),
+      tipo: text(cell(row, 3), 60),
+      fechaInicio,
+      fechaFin,
+      objetivo: text(cell(row, 6), 300),
+      inversionCop: numberOrZero(cell(row, 7)),
+      publicaciones: numberOrZero(cell(row, 8)),
+      alcance: numberOrZero(cell(row, 9)),
+      interacciones: numberOrZero(cell(row, 10)),
+      clics: numberOrZero(cell(row, 11)),
+      mensajes: numberOrZero(cell(row, 12)),
+      contactos: numberOrZero(cell(row, 13)),
+      cotizaciones: numberOrZero(cell(row, 14)),
+      ventas: numberOrZero(cell(row, 15)),
+      valorVentasCop: numberOrZero(cell(row, 16)),
+      notaMedicion: text(cell(row, 17), 300),
+      estado: estadoCalculado,
+    })
+  }
+  return { items, conEstado }
+}
+
+function campaignRowValues(campaign, includeEstado) {
+  const row = [
+    campaign.campanaId,
+    campaign.nombre,
+    campaign.canal,
+    campaign.tipo,
+    campaign.fechaInicio,
+    campaign.fechaFin,
+    campaign.objetivo,
+    campaign.inversionCop,
+    campaign.publicaciones,
+    campaign.alcance,
+    campaign.interacciones,
+    campaign.clics,
+    campaign.mensajes,
+    campaign.contactos,
+    campaign.cotizaciones,
+    campaign.ventas,
+    campaign.valorVentasCop,
+    campaign.notaMedicion || '',
+  ]
+  if (includeEstado) row.push(campaign.estado || 'Activa')
+  return row
+}
+
+export async function readGoogleSheetCampaigns(env, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  try {
+    const response = await sheetsRequest(
+      config,
+      token,
+      `values:batchGet?${rangeQuery(['campanas!A:S'])}`,
+      { method: 'GET' },
+      fetcher,
+    )
+    const rows = response.valueRanges?.[0]?.values || []
+    if (!rows.length) return []
+    return mapCampaignRows(rows).items
+  } catch (error) {
+    if (error.code === 'google_sheets_request_failed' && error.status === 400) return []
+    throw error
+  }
+}
+
+export async function appendGoogleSheetCampaign(env, campaign, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  const response = await sheetsRequest(
+    config,
+    token,
+    `values:batchGet?${rangeQuery(['campanas!A:S'])}`,
+    { method: 'GET' },
+    fetcher,
+  )
+  const rows = response.valueRanges?.[0]?.values || []
+  const { items, conEstado } = mapCampaignRows(rows)
+  if (items.some((c) => c.campanaId.toUpperCase() === campaign.campanaId.toUpperCase())) {
+    throw new GoogleSheetsError('google_sheets_duplicate_campaign')
+  }
+  const range = conEstado ? 'campanas!A:S' : 'campanas!A:R'
+  await appendValues(config, token, range, [campaignRowValues(campaign, conEstado)], fetcher)
+}
+
+export async function updateGoogleSheetCampaign(env, campanaId, campaign, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  const response = await sheetsRequest(
+    config,
+    token,
+    `values:batchGet?${rangeQuery(['campanas!A:S'])}`,
+    { method: 'GET' },
+    fetcher,
+  )
+  const rows = response.valueRanges?.[0]?.values || []
+  const { conEstado } = mapCampaignRows(rows)
+  const rowIndex = rows.findIndex((row, i) => i > 0 && text(cell(row, 0), 32).toUpperCase() === campanaId.toUpperCase())
+  if (rowIndex < 1) throw new GoogleSheetsError('google_sheets_campaign_not_found', 404)
+  const endCol = conEstado ? 'S' : 'R'
+  const range = `campanas!A${rowIndex + 1}:${endCol}${rowIndex + 1}`
+  const path = `values/${encodeURIComponent(range)}?valueInputOption=RAW`
+  await sheetsRequest(config, token, path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ majorDimension: 'ROWS', values: [campaignRowValues({ ...campaign, campanaId: rows[rowIndex][0] }, conEstado)] }),
+  }, fetcher)
+}
+
+export async function readInventoryAvailability(env, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  try {
+    const response = await sheetsRequest(
+      config,
+      token,
+      `values:batchGet?${rangeQuery(['inventario!A:M'])}`,
+      { method: 'GET' },
+      fetcher,
+    )
+    const rows = response.valueRanges?.[0]?.values || []
+    if (rows.length < 2) return []
+    const items = []
+    for (let i = 1; i < rows.length; i += 1) {
+      const row = rows[i] || []
+      const sku = text(cell(row, 0), 64)
+      if (!sku) continue
+      const stockFisico = numberOrZero(cell(row, 5))
+      const stockRegistrado = numberOrZero(cell(row, 4))
+      const stockMinimo = numberOrZero(cell(row, 7))
+      const stock = stockFisico || stockRegistrado
+      const disponibilidad = stock <= 0
+        ? 'bajo pedido / disponibilidad por confirmar'
+        : stock <= Math.max(stockMinimo, 5)
+          ? 'pocas unidades disponibles'
+          : 'varias unidades disponibles'
+      items.push({
+        sku,
+        producto: text(cell(row, 1), 160),
+        categoria: text(cell(row, 2), 80),
+        ubicacion: text(cell(row, 3), 80),
+        stockRegistrado,
+        stockFisico,
+        stockMinimo,
+        disponibilidad,
+      })
+    }
+    return items
+  } catch {
+    return []
+  }
+}
+
+export async function readAllSpreadsheetTabs(env, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  const meta = await sheetsRequest(config, token, '?fields=sheets.properties.title', { method: 'GET' }, fetcher)
+  const titles = (meta?.sheets || [])
+    .map((s) => s?.properties?.title)
+    .filter((t) => typeof t === 'string' && t.trim())
+    .slice(0, 15)
+  if (!titles.length) return {}
+  const ranges = titles.map((title) => `'${title.replace(/'/g, "''")}'!A1:Z150`)
+  const data = await sheetsRequest(config, token, `values:batchGet?${rangeQuery(ranges)}`, { method: 'GET' }, fetcher)
+  const tabs = {}
+  for (let i = 0; i < titles.length; i += 1) {
+    const rows = data?.valueRanges?.[i]?.values || []
+    if (!rows.length) {
+      tabs[titles[i]] = []
+      continue
+    }
+    const headers = rows[0].map((h, idx) => text(h, 60) || `col_${idx + 1}`)
+    tabs[titles[i]] = rows.slice(1, 121).map((row) => {
+      const obj = {}
+      headers.forEach((h, idx) => {
+        const val = cell(row, idx)
+        if (val !== '') obj[h] = val
+      })
+      return obj
+    }).filter((obj) => Object.keys(obj).length > 0)
+  }
+  return tabs
 }

@@ -4,6 +4,7 @@ import {
   appendGoogleSheetProduct,
   appendQuoteToGoogleSheets,
   mapProductValues,
+  parseImagenesProducto,
   readManagedProductCatalog,
   readProductCatalog,
   updateGoogleSheetProduct,
@@ -133,6 +134,40 @@ assert.equal(catalogoConImagen[0].imagenUrl, `${imageUrl}|${imageUrl2}|${imageUr
 const gestionadoConImagen = await readManagedProductCatalog(env, fetcherConImagen)
 assert.equal(gestionadoConImagen[0].imagenUrl, `${imageUrl}|${imageUrl2}|${imageUrl3}`)
 assert.equal(gestionadoConImagen[0].proveedor, 'Proveedor T')
+
+// También acepta el encabezado "image_url" en la columna K para lectura y escritura.
+const headersImageUrl = [...productHeaders, 'image_url']
+const rowImageUrlConEspacios = [...productRow, 'https://pub-fd964ff3337b4969880ea50af25dc95d.r2.dev/CarSystem/FR-101 - 1 principal.png']
+const writeCallsImageUrl = []
+const fetcherImageUrl = async (input, init = {}) => {
+  const url = new URL(input)
+  if (url.href === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token' })
+  if (url.pathname.endsWith('/values:batchGet')) {
+    if (url.searchParams.getAll('ranges').includes('productos!A1:K1')) {
+      return Response.json({ valueRanges: [{ values: [headersImageUrl] }] })
+    }
+    if (url.searchParams.getAll('ranges').includes('productos!A:K')) {
+      return Response.json({ valueRanges: [{ values: [headersImageUrl, rowImageUrlConEspacios] }] })
+    }
+    throw new Error(`Unexpected range: ${url.searchParams.getAll('ranges')}`)
+  }
+  writeCallsImageUrl.push({ url, init })
+  return Response.json({ updates: { updatedRows: 1 } })
+}
+const mappedImageUrl = mapProductValues([{ values: [headersImageUrl, rowImageUrlConEspacios] }])
+assert.equal(mappedImageUrl[0].imagenUrl, imageUrl.replace('EL-401%20Bateria%2012V%2060Ah', 'FR-101'))
+const catalogoImageUrl = await readProductCatalog(env, fetcherImageUrl)
+assert.equal(catalogoImageUrl[0].imagenUrl, 'https://pub-fd964ff3337b4969880ea50af25dc95d.r2.dev/CarSystem/FR-101%20-%201%20principal.png')
+assert.deepEqual(
+  parseImagenesProducto(`${imageUrl}\n${imageUrl2}`),
+  [imageUrl, imageUrl2],
+)
+await appendGoogleSheetProduct(env, { ...products[0], sku: 'TST-03', proveedor: 'Proveedor T', imagenUrl: imageUrl }, fetcherImageUrl)
+assert.equal(decodeURIComponent(writeCallsImageUrl[0].url.pathname).includes('productos!A:K'), true)
+assert.equal(JSON.parse(writeCallsImageUrl[0].init.body).values[0][10], imageUrl)
+await updateGoogleSheetProduct(env, 'TST-01', { ...products[0], proveedor: 'Proveedor T', imagenUrl: imageUrl2 }, fetcherImageUrl)
+assert.equal(decodeURIComponent(writeCallsImageUrl[1].url.pathname).includes('productos!A2:K2'), true)
+assert.equal(JSON.parse(writeCallsImageUrl[1].init.body).values[0][10], imageUrl2)
 
 calls.length = 0
 await appendGoogleSheetProduct(env, { ...products[0], sku: 'TST-02', proveedor: 'Proveedor T' }, fetcher)
