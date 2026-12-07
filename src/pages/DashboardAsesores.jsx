@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, ReceiptText, RefreshCw, Search, Send, Trash2, X } from 'lucide-react'
 import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
@@ -6,7 +6,6 @@ import DashboardAnalytics from '../components/DashboardAnalytics.jsx'
 import DashboardCampaigns from '../components/DashboardCampaigns.jsx'
 import AdvisorAssistantPanel from '../components/AdvisorAssistantPanel.jsx'
 import { cop, ESTADOS_PEDIDO, traducirMetodoPago } from '../lib/format.js'
-import { empresa } from '../config/empresa.js'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 
 async function api(path, options = {}) {
@@ -98,7 +97,10 @@ export default function DashboardAsesores() {
   const [chats, setChats] = useState([])
   const [chatId, setChatId] = useState('')
   const [mensajes, setMensajes] = useState([])
+  const [customerTyping, setCustomerTyping] = useState(false)
   const [respuesta, setRespuesta] = useState('')
+  const chatScrollRef = useRef(null)
+  const advisorTypingRef = useRef(0)
   const [gasto, setGasto] = useState({ categoria: 'other', descripcion: '', monto: '', fecha: new Date().toISOString().slice(0, 10) })
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
@@ -168,11 +170,13 @@ export default function DashboardAsesores() {
   const cargarMensajes = useCallback(async () => {
     if (!chatId) {
       setMensajes([])
+      setCustomerTyping(false)
       return
     }
     try {
       const data = await api(`/api/dashboard/chats/${chatId}`)
       setMensajes(data.mensajes)
+      setCustomerTyping(Boolean(data.customerTyping))
     } catch (e) {
       setError(e.message)
     }
@@ -197,6 +201,15 @@ export default function DashboardAsesores() {
     const timer = window.setInterval(cargarMensajes, 3000)
     return () => window.clearInterval(timer)
   }, [cargarMensajes, chatId])
+
+  useEffect(() => {
+    if (seccion !== 'chats' || !chatId) return
+    const el = chatScrollRef.current
+    if (!el) return
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    })
+  }, [seccion, chatId, mensajes.length, customerTyping])
 
   const cargarCampanas = useCallback(async () => {
     setCargandoCampanas(true)
@@ -229,6 +242,7 @@ export default function DashboardAsesores() {
   async function accionChat(action, body) {
     if (!chatId) return
     setGuardando(true)
+    if (action === 'reply') advisorTypingRef.current = 0
     try {
       await api(`/api/dashboard/chats/${chatId}/${action}`, {
         method: 'POST',
@@ -241,6 +255,26 @@ export default function DashboardAsesores() {
     } finally {
       setGuardando(false)
     }
+  }
+
+  function notificarEscribiendoAsesor(valor) {
+    setRespuesta(valor)
+    if (!chatId) return
+    const ahora = Date.now()
+    if (!valor.trim()) {
+      advisorTypingRef.current = 0
+      apiFetch(`/api/dashboard/chats/${chatId}/typing`, {
+        method: 'POST',
+        body: JSON.stringify({ typing: false }),
+      }).catch(() => {})
+      return
+    }
+    if (ahora - advisorTypingRef.current < 2500) return
+    advisorTypingRef.current = ahora
+    apiFetch(`/api/dashboard/chats/${chatId}/typing`, {
+      method: 'POST',
+      body: JSON.stringify({ typing: true }),
+    }).catch(() => {})
   }
 
   async function guardarGasto(event) {
@@ -508,65 +542,62 @@ export default function DashboardAsesores() {
 
               {pedidoComprobante && (
                 <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-comprobante-titulo">
-                  <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border-2 border-navy bg-white">
-                    <div className="flex items-center justify-between gap-4 border-b border-line bg-paper px-6 py-4">
+                  <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl border border-navy bg-white">
+                    <div className="flex items-center justify-between gap-4 border-b border-line bg-paper px-5 py-3.5">
                       <div>
-                        <h3 id="modal-comprobante-titulo" className="text-lg font-bold text-navy">
+                        <h3 id="modal-comprobante-titulo" className="text-base font-bold text-navy mono">
                           Comprobante CS-{pedidoComprobante.id.slice(0, 8).toUpperCase()}
                         </h3>
                         <p className="text-xs text-muted">{fecha(pedidoComprobante.created_at)}</p>
                       </div>
                       <button type="button" className="rounded-md p-1.5 text-muted hover:bg-white hover:text-navy" onClick={() => setPedidoComprobante(null)} aria-label="Cerrar comprobante">
-                        <X size={20} aria-hidden="true" />
+                        <X size={18} aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="grid sm:grid-cols-2 gap-5 border-b border-line px-6 py-4 text-sm">
+                    <div className="grid sm:grid-cols-2 gap-4 border-b border-line px-5 py-3.5 text-sm">
                       <div>
-                        <p className="text-xs font-semibold uppercase text-muted">Cliente</p>
-                        <p className="mt-1 font-semibold">{pedidoComprobante.full_name}</p>
-                        <p className="text-muted">{pedidoComprobante.email}</p>
-                        {pedidoComprobante.phone && <p className="text-muted mono">{pedidoComprobante.phone}</p>}
+                        <p className="text-xs font-semibold text-muted">Cliente</p>
+                        <p className="mt-0.5 font-semibold text-navy">{pedidoComprobante.full_name}</p>
+                        <p className="text-xs text-muted">{pedidoComprobante.email}{pedidoComprobante.phone ? ` · ${pedidoComprobante.phone}` : ''}</p>
                       </div>
                       <div>
-                        <p className="text-xs font-semibold uppercase text-muted">Entrega</p>
-                        <p className="mt-1 font-semibold">{pedidoComprobante.delivery_address}</p>
-                        <p className="text-muted">{pedidoComprobante.city}</p>
-                        {pedidoComprobante.notes && <p className="mt-1 text-muted">Notas: {pedidoComprobante.notes}</p>}
+                        <p className="text-xs font-semibold text-muted">Entrega</p>
+                        <p className="mt-0.5 font-semibold text-navy">{pedidoComprobante.delivery_address}</p>
+                        <p className="text-xs text-muted">{pedidoComprobante.city}</p>
+                        {pedidoComprobante.notes && <p className="mt-0.5 text-xs text-muted">Notas: {pedidoComprobante.notes}</p>}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line bg-paper px-6 py-3 text-xs text-muted">
+                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line bg-paper px-5 py-2.5 text-xs text-muted">
                       <span>Estado: <strong className="text-ink">{ESTADOS_PEDIDO.find((e) => e.value === pedidoComprobante.status)?.label || pedidoComprobante.status}</strong></span>
                       <span>Medio de pago: <strong className="text-ink">{traducirMetodoPago(pedidoComprobante.payment_method, pedidoComprobante.bold_payment_method)}</strong></span>
                       {pedidoComprobante.bold_transaction_id && <span>ID Bold: <strong className="text-ink mono">{pedidoComprobante.bold_transaction_id}</strong></span>}
-                      <span>Referencia: <strong className="text-ink mono">{pedidoComprobante.id}</strong></span>
                     </div>
                     <table className="w-full text-left text-sm">
-                      <thead className="border-b border-navy text-xs uppercase text-muted">
+                      <thead className="border-b border-line text-xs text-muted">
                         <tr>
-                          <th className="py-2.5 px-6">Repuesto</th>
-                          <th className="py-2.5 px-3 text-right">Cant.</th>
-                          <th className="py-2.5 px-3 text-right">Unitario</th>
-                          <th className="py-2.5 px-6 text-right">Subtotal</th>
+                          <th className="py-2.5 px-5 font-semibold">Repuesto</th>
+                          <th className="py-2.5 px-3 text-right font-semibold">Cant.</th>
+                          <th className="py-2.5 px-3 text-right font-semibold">Unitario</th>
+                          <th className="py-2.5 px-5 text-right font-semibold">Subtotal</th>
                         </tr>
                       </thead>
                       <tbody>
                         {pedidoComprobante.items.map((item) => (
                           <tr key={item.sku} className="border-b border-line">
-                            <td className="py-3 px-6">
-                              <span className="font-medium">{item.name}</span>
+                            <td className="py-2.5 px-5">
+                              <span className="font-medium text-navy">{item.name}</span>
                               <span className="block font-mono text-xs text-muted">{item.sku}</span>
                             </td>
-                            <td className="py-3 px-3 text-right num">{item.quantity}</td>
-                            <td className="py-3 px-3 text-right num whitespace-nowrap">{cop(item.unit_price_cop)}</td>
-                            <td className="py-3 px-6 text-right num font-semibold whitespace-nowrap">{cop(item.unit_price_cop * item.quantity)}</td>
+                            <td className="py-2.5 px-3 text-right num">{item.quantity}</td>
+                            <td className="py-2.5 px-3 text-right num whitespace-nowrap">{cop(item.unit_price_cop)}</td>
+                            <td className="py-2.5 px-5 text-right num font-semibold whitespace-nowrap">{cop(item.unit_price_cop * item.quantity)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    <div className="flex items-baseline justify-between bg-paper px-6 py-4">
-                      <span className="text-xs text-muted">{empresa.razonSocial}</span>
-                      <div className="text-right">
-                        <span className="block text-xs font-semibold uppercase text-muted">Total pagado</span>
+                    <div className="flex items-center justify-end bg-paper px-5 py-3.5 text-right">
+                      <div>
+                        <span className="block text-xs font-semibold text-muted">Total pagado</span>
                         <span className="font-display text-2xl font-bold text-navy num">{cop(pedidoComprobante.total_cop)}</span>
                       </div>
                     </div>
@@ -766,8 +797,8 @@ export default function DashboardAsesores() {
               <h2 className="text-2xl">Chats de clientes</h2>
               <p className="mt-1 text-sm text-muted">Al tomar un chat, el asistente deja de responder.</p>
               {chatsPendientes > 0 && <p className="mt-3 rounded-lg bg-orange-tint px-4 py-3 text-sm font-semibold text-orange-ink" role="status" aria-live="polite">{chatsPendientes} {chatsPendientes === 1 ? 'cliente solicita' : 'clientes solicitan'} atención de un asesor.</p>}
-              <div className="mt-5 grid min-h-[520px] gap-4 lg:grid-cols-[300px_1fr]">
-                <div className="overflow-y-auto rounded-xl border border-line bg-white" aria-label="Lista de conversaciones">
+              <div className="mt-5 grid min-h-[460px] gap-4 lg:h-[min(70vh,620px)] lg:grid-cols-[300px_1fr]">
+                <div className="min-h-0 max-h-[320px] overflow-y-auto rounded-xl border border-line bg-white lg:max-h-none" aria-label="Lista de conversaciones">
                   {chats.map((chat) => <button key={chat.id} type="button" className={`block w-full border-b border-line p-4 text-left ${chatId === chat.id ? 'bg-teal-tint' : chat.status === 'waiting_advisor' ? 'bg-orange-tint' : ''}`} onClick={() => setChatId(chat.id)}>
                     <span className="flex items-center justify-between gap-2 font-semibold"><span>{chat.customer_name || 'Cliente'}</span><span className="text-xs text-muted">{estadoChat[chat.status]}</span></span>
                     <span className="mt-1 block truncate text-sm text-muted">{chat.last_message || 'Sin mensajes'}</span>
@@ -775,18 +806,23 @@ export default function DashboardAsesores() {
                   </button>)}
                   {!chats.length && <p className="p-4 text-sm text-muted">Todavía no hay conversaciones.</p>}
                 </div>
-                <div className="flex min-w-0 flex-col rounded-xl border border-line bg-white">
+                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-white">
                   {chatSeleccionado ? <>
-                    <div className="flex flex-wrap items-center gap-2 border-b border-line p-4">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line p-4">
                       <div className="mr-auto"><h3 className="font-semibold">{chatSeleccionado.customer_name || 'Chat con cliente'}</h3><p className="text-xs text-muted">{estadoChat[chatSeleccionado.status]}</p></div>
-                      {chatSeleccionado.status === 'waiting_advisor' && <button className="btn btn-sm btn-primary" disabled={guardando} onClick={() => accionChat('take')}>Tomar chat</button>}
-                      {chatSeleccionado.status === 'assigned' && <button className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('close')}>Finalizar atención</button>}
-                      {chatSeleccionado.status === 'closed' && <button className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('reopen')}>Reactivar bot</button>}
+                      {chatSeleccionado.status === 'waiting_advisor' && <button type="button" className="btn btn-sm btn-primary" disabled={guardando} onClick={() => accionChat('take')}>Tomar chat</button>}
+                      {chatSeleccionado.status === 'assigned' && <button type="button" className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('close')}>Finalizar atención</button>}
+                      {chatSeleccionado.status === 'closed' && (
+                        <>
+                          <button type="button" className="btn btn-sm btn-primary" disabled={guardando} onClick={() => accionChat('reopen', { modo: 'advisor' })}>Contactar de nuevo</button>
+                          <button type="button" className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('reopen', { modo: 'bot' })}>Reactivar bot</button>
+                        </>
+                      )}
                       <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('chats', chatSeleccionado.id, `el chat de ${chatSeleccionado.customer_name || 'este cliente'}`)}>
                         <Trash2 size={14} aria-hidden="true" /> Borrar chat
                       </button>
                     </div>
-                    <div className="grow space-y-3 overflow-y-auto bg-[#e8edf1] p-4" aria-live="polite">
+                    <div ref={chatScrollRef} className="min-h-0 grow space-y-3 overflow-y-auto bg-[#e8edf1] p-4" aria-live="polite">
                       {mensajes.map((message, index) => {
                         const date = fechaMensaje(message.created_at)
                         const dia = date ? claveDia(date) : null
@@ -808,9 +844,19 @@ export default function DashboardAsesores() {
                           </div>
                         )
                       })}
+                      {customerTyping && (
+                        <div className="flex justify-start">
+                          <div className="rounded-lg bg-white px-3 py-2 text-sm">
+                            <span className="mb-1 block text-[10px] font-semibold uppercase text-muted">Cliente</span>
+                            <span className="inline-flex items-center gap-1 py-0.5" aria-label="El cliente está escribiendo">
+                              <span className="dot" /><span className="dot" /><span className="dot" />
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    {chatSeleccionado.status !== 'closed' && <form className="flex gap-2 border-t border-line p-3" onSubmit={(event) => { event.preventDefault(); accionChat('reply', { texto: respuesta }) }}>
-                      <input className="input" value={respuesta} onChange={(event) => setRespuesta(event.target.value)} placeholder="Escribe una respuesta…" maxLength={2000} required disabled={chatSeleccionado.status !== 'assigned'} />
+                    {chatSeleccionado.status !== 'closed' && <form className="flex shrink-0 gap-2 border-t border-line p-3" onSubmit={(event) => { event.preventDefault(); accionChat('reply', { texto: respuesta }) }}>
+                      <input className="input" value={respuesta} onChange={(event) => notificarEscribiendoAsesor(event.target.value)} placeholder="Escribe una respuesta…" maxLength={2000} required disabled={chatSeleccionado.status !== 'assigned'} />
                       <button className="btn btn-dark !px-3" disabled={guardando || !respuesta.trim() || chatSeleccionado.status !== 'assigned'} aria-label="Enviar respuesta"><Send size={17} /></button>
                     </form>}
                   </> : <div className="grid grow place-items-center p-8 text-center text-muted"><div><MessageSquare className="mx-auto mb-2" /><p>Selecciona una conversación para verla.</p></div></div>}

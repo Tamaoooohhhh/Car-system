@@ -571,101 +571,89 @@ export function PagoExitoso() {
   const numeroFactura = `CS-${pedido.id.slice(0, 8).toUpperCase()}`
 
   return (
-    <div className="wrap py-10 max-w-4xl">
-      <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-        <div className="flex items-center gap-3">
-          <CheckCircle2 size={36} className="text-ok shrink-0" aria-hidden="true" />
-          <div>
-            <h1 className="text-2xl md:text-3xl">Pago aprobado</h1>
-            <p className="text-sm text-muted">Transacción confirmada por Bold.</p>
-          </div>
+    <div className="wrap py-8 max-w-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="flex items-center gap-2.5">
+          <CheckCircle2 size={28} className="text-ok shrink-0" aria-hidden="true" />
+          <h1 className="text-2xl">Pago aprobado</h1>
         </div>
-        <button type="button" className="btn btn-dark" onClick={() => window.print()}>
-          <Printer size={17} aria-hidden="true" /> Imprimir o guardar PDF
+        <button type="button" className="btn btn-sm btn-dark" onClick={() => window.print()}>
+          <Printer size={16} aria-hidden="true" /> Imprimir o PDF
         </button>
       </div>
 
-      <article className="mt-6 bg-white border-2 border-navy rounded-xl overflow-hidden" aria-label={`Factura ${numeroFactura}`}>
-        <header className="bg-paper border-b border-line px-6 py-5 flex flex-wrap justify-between gap-6">
-          <div className="flex items-start gap-4">
-            <img src="/logo.png" alt={empresa.nombre} width="72" height="46" className="h-12 w-auto shrink-0" />
-            <div className="text-sm">
-              <p className="font-display font-bold text-lg text-navy">{empresa.razonSocial}</p>
-              <p className="text-muted">{empresa.sede}</p>
-              <p className="text-muted">Tel. {empresa.telefono} · {empresa.correo}</p>
+      <article className="mt-5 bg-white border border-navy rounded-xl overflow-hidden" aria-label={`Comprobante ${numeroFactura}`}>
+        <header className="bg-paper border-b border-line px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <img src="/logo.png" alt={empresa.nombre} width="56" height="36" className="h-9 w-auto shrink-0" />
+            <div className="text-xs text-muted leading-snug">
+              <p className="font-display font-bold text-sm text-navy">{empresa.razonSocial}</p>
+              <p>{empresa.sede} · Tel. {empresa.telefono}</p>
             </div>
           </div>
           <div className="text-sm sm:text-right">
-            <p className="text-xs font-semibold text-muted">Comprobante de compra</p>
-            <p className="font-display text-2xl font-bold text-navy mono">{numeroFactura}</p>
-            <p className="text-muted mt-0.5">{formatearFechaFactura(pedido.created_at)}</p>
-            <span className="inline-block mt-2 rounded bg-ok-tint text-ok px-2.5 py-0.5 text-xs font-semibold">
-              Pagado
-            </span>
+            <p className="font-display text-lg font-bold text-navy mono">{numeroFactura}</p>
+            <p className="text-xs text-muted">{formatearFechaFactura(pedido.created_at)}</p>
           </div>
         </header>
 
-        <div className="grid sm:grid-cols-2 gap-6 px-6 py-5 border-b border-line text-sm">
+        <div className="grid sm:grid-cols-2 gap-4 px-5 py-4 border-b border-line text-sm">
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Cliente</h2>
-            <p className="font-semibold text-navy mt-1">{pedido.full_name}</p>
-            <p className="text-muted">{pedido.email}</p>
-            {pedido.phone && <p className="text-muted mono">{pedido.phone}</p>}
+            <p className="text-xs font-semibold text-muted">Cliente</p>
+            <p className="font-semibold text-navy mt-0.5">{pedido.full_name}</p>
+            <p className="text-xs text-muted">{pedido.email}{pedido.phone ? ` · ${pedido.phone}` : ''}</p>
           </div>
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Entrega</h2>
-            <p className="font-semibold text-navy mt-1">{pedido.delivery_address}</p>
-            <p className="text-muted">{pedido.city}</p>
-            {pedido.notes && <p className="text-muted mt-1">Notas: {pedido.notes}</p>}
+            <p className="text-xs font-semibold text-muted">Entrega</p>
+            <p className="font-semibold text-navy mt-0.5">{pedido.delivery_address}</p>
+            <p className="text-xs text-muted">{pedido.city}</p>
+            {pedido.notes && <p className="text-xs text-muted mt-0.5">Notas: {pedido.notes}</p>}
           </div>
         </div>
 
-        <div className="bg-paper border-b border-line px-6 py-3 flex flex-wrap gap-x-8 gap-y-2 text-xs text-muted">
-          <span>Pasarela: <strong className="text-ink">Bold</strong></span>
+        <div className="bg-paper border-b border-line px-5 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs text-muted">
           <span>Medio de pago: <strong className="text-ink">{metodoLabel}</strong></span>
           {pedido.bold_transaction_id && (
-            <span>ID transacción: <strong className="text-ink mono">{pedido.bold_transaction_id}</strong></span>
+            <span>ID Bold: <strong className="text-ink mono">{pedido.bold_transaction_id}</strong></span>
           )}
-          <span>Referencia: <strong className="text-ink mono">{pedido.id}</strong></span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-navy bg-white text-xs uppercase text-muted">
-              <tr>
-                <th className="py-3 px-6">Referencia</th>
-                <th className="py-3 px-4">Repuesto</th>
-                <th className="py-3 px-4 text-right">Cant.</th>
-                <th className="py-3 px-4 text-right">Unitario</th>
-                <th className="py-3 px-6 text-right">Subtotal</th>
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-line text-xs text-muted">
+            <tr>
+              <th className="py-2.5 px-5 font-semibold">Repuesto</th>
+              <th className="py-2.5 px-3 text-right font-semibold">Cant.</th>
+              <th className="py-2.5 px-3 text-right font-semibold">Unitario</th>
+              <th className="py-2.5 px-5 text-right font-semibold">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pedido.items.map((i) => (
+              <tr key={i.sku} className="border-b border-line">
+                <td className="py-2.5 px-5">
+                  <span className="font-medium text-navy">{i.name}</span>
+                  <span className="block mono text-xs text-muted">{i.sku}</span>
+                </td>
+                <td className="py-2.5 px-3 text-right num">{i.quantity}</td>
+                <td className="py-2.5 px-3 text-right num whitespace-nowrap">{cop(i.unit_price_cop)}</td>
+                <td className="py-2.5 px-5 text-right num font-semibold whitespace-nowrap">{cop(i.unit_price_cop * i.quantity)}</td>
               </tr>
-            </thead>
-            <tbody>
-              {pedido.items.map((i) => (
-                <tr key={i.sku} className="border-b border-line">
-                  <td className="py-3.5 px-6 mono text-xs text-muted whitespace-nowrap">{i.sku}</td>
-                  <td className="py-3.5 px-4 font-medium text-navy">{i.name}</td>
-                  <td className="py-3.5 px-4 text-right num">{i.quantity}</td>
-                  <td className="py-3.5 px-4 text-right num whitespace-nowrap">{cop(i.unit_price_cop)}</td>
-                  <td className="py-3.5 px-6 text-right num font-semibold whitespace-nowrap">{cop(i.unit_price_cop * i.quantity)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
 
-        <footer className="bg-paper px-6 py-5 flex flex-wrap items-baseline justify-between gap-4">
-          <p className="text-xs text-muted max-w-md">
-            Un asesor de {empresa.nombre} confirmará la compatibilidad con tu vehículo y coordinará el despacho.
+        <footer className="bg-paper px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+          <p className="text-xs text-muted max-w-xs">
+            Un asesor confirmará la compatibilidad con tu vehículo y coordinará el despacho.
           </p>
           <div className="text-right">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted block">Total pagado</span>
-            <span className="font-display text-3xl font-bold text-navy num">{cop(pedido.total_cop)}</span>
+            <span className="text-xs font-semibold text-muted block">Total pagado</span>
+            <span className="font-display text-2xl font-bold text-navy num">{cop(pedido.total_cop)}</span>
           </div>
         </footer>
       </article>
 
-      <div className="mt-8 flex flex-wrap gap-3 print:hidden">
+      <div className="mt-6 flex flex-wrap gap-3 print:hidden">
         <Link to="/catalogo" className="btn btn-dark">Seguir viendo el catálogo</Link>
         <Link to="/" className="btn btn-line"><MessageCircle size={18} aria-hidden="true" /> Ir al inicio</Link>
       </div>

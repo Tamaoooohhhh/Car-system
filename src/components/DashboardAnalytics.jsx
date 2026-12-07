@@ -46,6 +46,7 @@ export default function DashboardAnalytics({ resumen, onIrA }) {
   const gastosCat = resumen?.gastosPorCategoria || []
   const maxGasto = Math.max(...gastosCat.map((g) => Number(g.total || 0)), 1)
   const topProductos = resumen?.topProductos || []
+  const mejoresFechas = resumen?.mejoresFechas || []
   const sheets = resumen?.sheetsResumen || {}
   const maxLatencia = Math.max(...recientes.map((r) => r.ms), 1)
 
@@ -194,6 +195,16 @@ export default function DashboardAnalytics({ resumen, onIrA }) {
                 <span className="font-mono text-xs font-semibold">{int(item.unidades)} u · {cop(item.total_cop)}</span>
               </li>
             )) : <li className="py-2 text-muted">Sin ventas registradas.</li>}
+          </ul>
+
+          <h4 className="mt-6 text-sm font-semibold text-navy">Mejores fechas de venta</h4>
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {mejoresFechas.length ? mejoresFechas.map((dia) => (
+              <li key={dia.fecha} className="flex items-center justify-between py-2">
+                <span className="font-mono text-xs text-ink">{dia.fecha}</span>
+                <span className="font-mono text-xs font-semibold">{int(dia.pedidos)} pedidos · {cop(dia.total_cop)}</span>
+              </li>
+            )) : <li className="py-2 text-muted">Sin fechas con ventas registradas.</li>}
           </ul>
         </section>
       </div>

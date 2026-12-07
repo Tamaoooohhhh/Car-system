@@ -10,7 +10,7 @@ const SALUDO =
   'Hola, soy el asistente virtual de CarSystem. Si no encuentras una pieza en el catálogo, también podemos conseguirla bajo pedido. Si quieres preparar una solicitud, primero te pediré autorización antes de reunir tus datos.'
 
 function chatVacio() {
-  return { id: '', localId: '', token: '', status: 'open', botEnabled: true, rating: null, mensajes: [] }
+  return { id: '', localId: '', token: '', status: 'open', botEnabled: true, advisorTyping: false, rating: null, mensajes: [] }
 }
 
 function normalizarChat(saved) {
@@ -21,6 +21,7 @@ function normalizarChat(saved) {
     token: typeof saved.token === 'string' ? saved.token : '',
     status: saved.status || 'open',
     botEnabled: saved.botEnabled !== false,
+    advisorTyping: false,
     rating: saved.rating || null,
     updatedAt: saved.updatedAt || '',
     mensajes: Array.isArray(saved.mensajes) ? saved.mensajes : [],
@@ -34,9 +35,19 @@ function decodeBase64Url(value) {
 }
 
 const CLAVE_AVISO_PUSH = 'carsystem.assistant.push.aviso.descartado'
+const CLAVE_AVISO_INVITADO = 'carsystem.assistant.invitado.descartado'
+const CLAVE_SALUDO_VISTO = 'carsystem.assistant.saludo.visto'
 
 function leerAvisoDescartado() {
   try { return window.localStorage.getItem(CLAVE_AVISO_PUSH) === '1' } catch { return false }
+}
+
+function leerInvitadoDescartado() {
+  try { return window.localStorage.getItem(CLAVE_AVISO_INVITADO) === '1' } catch { return false }
+}
+
+function leerSaludoVisto() {
+  try { return window.localStorage.getItem(CLAVE_SALUDO_VISTO) === '1' } catch { return false }
 }
 
 function compararClavesPush(suscripcion, claveEsperada) {
@@ -92,12 +103,16 @@ export default function AssistantWidget({
   const [verHistorial, setVerHistorial] = useState(false)
   const [cargandoHistorial, setCargandoHistorial] = useState(false)
   const mensajes = chat.mensajes
-  const [calificacion, setCalificacion] = useState(0)
+  const [calificacion, setCalificacion] = useState(5)
   const [sugerirCierre, setSugerirCierre] = useState(false)
   const [notificacionesActivas, setNotificacionesActivas] = useState(false)
   const [avisoDescartado, setAvisoDescartado] = useState(leerAvisoDescartado)
+  const [invitadoDescartado, setInvitadoDescartado] = useState(leerInvitadoDescartado)
+  const [mostrarSaludoInicial, setMostrarSaludoInicial] = useState(() => !leerSaludoVisto())
+  const [saludoFecha] = useState(() => new Date())
   const [errorNotificaciones, setErrorNotificaciones] = useState('')
-  const fin = useRef(null)
+  const scrollContenedorRef = useRef(null)
+  const ultimoTypingRef = useRef(0)
   const preparacionPush = useRef(null)
 
   useEffect(() => {
@@ -164,6 +179,7 @@ export default function AssistantWidget({
             ...current,
             status: data.status,
             botEnabled: data.botEnabled,
+            advisorTyping: Boolean(data.advisorTyping),
             rating: data.rating,
             mensajes: combinarMensajesChat(data.mensajes, current.mensajes),
           }))
@@ -203,9 +219,18 @@ export default function AssistantWidget({
   }, [abierto, accountId, authLoading, scopeCargado, storageKey, verHistorial])
 
   useEffect(() => {
+    if (!abierto || !mostrarSaludoInicial) return
+    try { window.localStorage.setItem(CLAVE_SALUDO_VISTO, '1') } catch { /* almacenamiento no disponible */ }
+  }, [abierto, mostrarSaludoInicial])
+
+  useEffect(() => {
     if (!abierto || verHistorial) return
-    requestAnimationFrame(() => fin.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }))
-  }, [abierto, verHistorial, mensajes.length, cargando, cargandoHistorial])
+    const el = scrollContenedorRef.current
+    if (!el) return
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    })
+  }, [abierto, verHistorial, mensajes.length, cargando, cargandoHistorial, chat.advisorTyping])
 
   useEffect(() => {
     if ('Notification' in window && 'serviceWorker' in navigator && Notification.permission === 'granted') {
@@ -396,6 +421,7 @@ export default function AssistantWidget({
     const pregunta = valor.trim()
     if (!pregunta || cargando || chat.status === 'closed') return
     setTexto('')
+    ultimoTypingRef.current = 0
     setCargando(true)
     const idMensajeTemporal = `pending-${Date.now()}`
     const localId = chat.localId || `local-${Date.now()}`
@@ -483,11 +509,32 @@ export default function AssistantWidget({
     }
   }
 
+  function notificarEscribiendoCliente(valor) {
+    setTexto(valor)
+    if (!chat.id || chat.status === 'closed') return
+    const ahora = Date.now()
+    if (!valor.trim()) {
+      ultimoTypingRef.current = 0
+      apiFetch(`/api/chats/${chat.id}/typing`, {
+        method: 'POST',
+        body: JSON.stringify({ token: chat.token, typing: false }),
+      }).catch(() => {})
+      return
+    }
+    if (ahora - ultimoTypingRef.current < 2500) return
+    ultimoTypingRef.current = ahora
+    apiFetch(`/api/chats/${chat.id}/typing`, {
+      method: 'POST',
+      body: JSON.stringify({ token: chat.token, typing: true }),
+    }).catch(() => {})
+  }
+
   function nuevaConversacion() {
     if (chat.id || chat.localId) setHistorial((current) => combinarConversaciones(current, [chat]))
     setChat(chatVacio())
     setSugerirCierre(false)
-    setCalificacion(0)
+    setCalificacion(5)
+    setMostrarSaludoInicial(false)
     setVerHistorial(false)
   }
 
@@ -506,7 +553,8 @@ export default function AssistantWidget({
     setChat(seleccionada)
     setVerHistorial(false)
     setSugerirCierre(false)
-    setCalificacion(0)
+    setCalificacion(5)
+    setMostrarSaludoInicial(false)
     if (!seleccionada.id) return
     setCargandoHistorial(true)
     try {
@@ -553,21 +601,26 @@ export default function AssistantWidget({
             </button>
           </header>
 
-          {!verHistorial && !notificacionesActivas && 'Notification' in window && !avisoDescartado && (
-            <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
-              <p className="text-xs text-muted">Recibe avisos del asistente aún cuando salgas de la página</p>
-              <div className="flex shrink-0 items-center gap-1">
-                <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={activarNotificaciones}>Activar avisos</button>
-                <button type="button" className="rounded p-1 text-muted hover:bg-slate-100" onClick={() => { setAvisoDescartado(true); try { window.localStorage.setItem(CLAVE_AVISO_PUSH, '1') } catch { /* almacenamiento no disponible */ } }} aria-label="No mostrar esta sugerencia de nuevo">
-                  <X size={15} aria-hidden="true" />
-                </button>
+          {!verHistorial && 'Notification' in window && (
+            <div
+              className={`overflow-hidden bg-white transition-all duration-300 ease-out ${
+                notificacionesActivas || avisoDescartado
+                  ? 'max-h-0 border-b-0 py-0 opacity-0 pointer-events-none'
+                  : 'max-h-24 border-b border-line px-3 py-2 opacity-100'
+              }`}
+              aria-hidden={notificacionesActivas || avisoDescartado}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted">Recibe notificaciones de mensajes cuando te respondan</p>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={activarNotificaciones}>Activar notificaciones</button>
+                  <button type="button" className="rounded p-1 text-muted hover:bg-slate-100" onClick={() => { setAvisoDescartado(true); try { window.localStorage.setItem(CLAVE_AVISO_PUSH, '1') } catch { /* almacenamiento no disponible */ } }} aria-label="No mostrar esta sugerencia de nuevo">
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
-          {!verHistorial && notificacionesActivas && 'Notification' in window && <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
-            <p className="text-xs text-muted">Avisos activos en este navegador</p>
-            <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={desactivarNotificaciones}>Desactivar</button>
-          </div>}
           {errorNotificaciones && !verHistorial && <p className="border-b border-line bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">{errorNotificaciones}</p>}
 
           {verHistorial ? (
@@ -597,20 +650,60 @@ export default function AssistantWidget({
               })}
             </div>
           ) : (
-            <div className="grow overflow-y-auto space-y-3 bg-[#e8edf1] px-3 py-4" role="log" aria-live="polite" aria-label="Conversación con el asistente">
-              <Burbuja texto={SALUDO} />
+            <div ref={scrollContenedorRef} className="grow overflow-y-auto space-y-3 bg-[#e8edf1] px-3 py-4" role="log" aria-live="polite" aria-label="Conversación con el asistente">
+              {mostrarSaludoInicial && (
+                <div>
+                  <div className="my-3 flex justify-center">
+                    <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-medium text-muted shadow-sm">{etiquetaDia(saludoFecha)}</span>
+                  </div>
+                  <Burbuja texto={SALUDO} hora={horaMensaje(saludoFecha)} />
+                </div>
+              )}
               {chat.status === 'waiting_advisor' && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">Ya avisé al equipo. Un asesor podrá continuar esta conversación por aquí.</p>}
               {chat.status === 'assigned' && <p className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900" role="status">Un asesor está atendiendo esta conversación.</p>}
-              {mensajes.map((m) => <Burbuja key={m.id} cliente={m.role === 'customer' || m.role === 'user'} etiqueta={m.role === 'advisor' ? 'Asesor CarSystem' : ''} texto={m.content} formularioCotizacion={m.formularioCotizacion} onContinuar={() => setAbierto(false)} />)}
+              {mensajes.map((m, index) => {
+                const date = fechaMensaje(m.created_at)
+                const dia = date ? claveDia(date) : null
+                const diaAnterior = index === 0
+                  ? (mostrarSaludoInicial ? saludoFecha : null)
+                  : fechaMensaje(mensajes[index - 1]?.created_at)
+                const muestraSeparador = date && (!diaAnterior || dia !== claveDia(diaAnterior))
+                return (
+                  <div key={m.id}>
+                    {muestraSeparador && (
+                      <div className="my-3 flex justify-center">
+                        <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-medium text-muted shadow-sm">{etiquetaDia(date)}</span>
+                      </div>
+                    )}
+                    <Burbuja
+                      cliente={m.role === 'customer' || m.role === 'user'}
+                      etiqueta={m.role === 'advisor' ? 'Asesor CarSystem' : ''}
+                      texto={m.content}
+                      hora={date ? horaMensaje(date) : ''}
+                      formularioCotizacion={m.formularioCotizacion}
+                      onContinuar={() => setAbierto(false)}
+                    />
+                  </div>
+                )
+              })}
               {cargandoHistorial && <Burbuja texto="Cargando conversación…" />}
-              {cargando && <Burbuja escribiendo />}
-              <div ref={fin} />
+              {((cargando && chat.botEnabled !== false) || chat.advisorTyping) && <Burbuja escribiendo />}
             </div>
           )}
 
-          {!authLoading && !user && !verHistorial && <p className="border-t border-line bg-paper px-3 py-2 text-xs text-muted">
-            Inicia sesión o crea una cuenta para conservar el historial entre sesiones. Este chat de invitado dura solo en esta pestaña.
-          </p>}
+          {!authLoading && !user && !verHistorial && !invitadoDescartado && (
+            <div className="flex items-start justify-between gap-2 border-t border-line bg-paper px-3 py-2 text-xs text-muted">
+              <p>Inicia sesión o crea una cuenta para conservar el historial entre sesiones. Este chat de invitado dura solo en esta pestaña.</p>
+              <button
+                type="button"
+                className="shrink-0 rounded p-0.5 text-muted hover:bg-slate-200"
+                onClick={() => { setInvitadoDescartado(true); try { window.localStorage.setItem(CLAVE_AVISO_INVITADO, '1') } catch { /* almacenamiento no disponible */ } }}
+                aria-label="Cerrar aviso de sesión"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {mensajes.length === 0 && !chat.id && !verHistorial && (
             <div className="flex flex-wrap gap-2 border-t border-line bg-white px-3 py-2" aria-label="Preguntas sugeridas">
@@ -636,7 +729,7 @@ export default function AssistantWidget({
           ) : !verHistorial ? (
             <form className="flex items-center gap-2 border-t border-line bg-white p-3" onSubmit={(event) => { event.preventDefault(); enviar() }}>
               <label htmlFor="assistant-message" className="sr-only">Escribe una pregunta</label>
-              <input id="assistant-message" className="input" placeholder="Escribe una pregunta…" value={texto} onChange={(event) => setTexto(event.target.value)} autoComplete="off" maxLength={600} />
+              <input id="assistant-message" className="input" placeholder="Escribe una pregunta…" value={texto} onChange={(event) => notificarEscribiendoCliente(event.target.value)} autoComplete="off" maxLength={600} />
               <button type="submit" className="btn btn-dark !px-3" disabled={!texto.trim() || cargando || cargandoHistorial} aria-label="Enviar mensaje">
                 <Send size={18} aria-hidden="true" />
               </button>
@@ -680,16 +773,47 @@ function formatearFecha(fecha) {
   return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('es-CO', { dateStyle: 'short' }).format(date)
 }
 
-function Burbuja({ cliente = false, etiqueta = '', texto, escribiendo = false, formularioCotizacion = false, onContinuar }) {
+function fechaMensaje(value) {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function claveDia(date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+function etiquetaDia(date) {
+  const hoy = new Date()
+  const diasDesdeHoy = Math.round(
+    (Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) -
+      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
+      86400000,
+  )
+  if (diasDesdeHoy === 0) return 'Hoy'
+  if (diasDesdeHoy === 1) return 'Ayer'
+  const opciones = diasDesdeHoy > 1 && diasDesdeHoy < 7
+    ? { weekday: 'long' }
+    : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
+  const etiqueta = new Intl.DateTimeFormat('es-CO', opciones).format(date)
+  return etiqueta.charAt(0).toLocaleUpperCase('es-CO') + etiqueta.slice(1)
+}
+
+function horaMensaje(date) {
+  return date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
+}
+
+function Burbuja({ cliente = false, etiqueta = '', texto, hora = '', escribiendo = false, formularioCotizacion = false, onContinuar }) {
   if (!texto && !escribiendo) return null
   return (
     <div className={`chat-message-entry flex flex-col ${cliente ? 'items-end' : 'items-start'}`}>
-      <p className={`max-w-[88%] whitespace-pre-wrap rounded-lg px-3.5 py-2 text-sm ${cliente ? 'rounded-tr-none bg-[#cdeaf2]' : 'rounded-tl-none bg-white'}`}>
+      <div className={`max-w-[88%] whitespace-pre-wrap rounded-lg px-3.5 py-2 text-sm ${cliente ? 'rounded-tr-none bg-[#cdeaf2]' : 'rounded-tl-none bg-white'}`}>
         {etiqueta && <span className="mb-1 block text-[10px] font-semibold uppercase text-muted">{etiqueta}</span>}
-        {escribiendo ? <span className="inline-flex items-center gap-1" aria-label="El asistente está escribiendo">
+        {escribiendo ? <span className="inline-flex items-center gap-1 py-0.5" aria-label="Escribiendo">
           <span className="dot" /><span className="dot" /><span className="dot" />
-        </span> : texto}
-      </p>
+        </span> : <p>{texto}</p>}
+        {hora && !escribiendo && <span className="mt-1 block text-right text-[10px] text-muted">{hora}</span>}
+      </div>
       {formularioCotizacion && <Link to="/cotizacion" onClick={onContinuar} className="btn btn-sm btn-dark mt-2 max-w-[88%] whitespace-normal text-center">Continuar y enviar cotización</Link>}
     </div>
   )
