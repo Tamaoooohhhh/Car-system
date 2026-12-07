@@ -17,7 +17,15 @@ import { toolCallsAllowed } from './_lib/assistant-policy.js'
 import { empresa } from '../src/config/empresa.js'
 import { estadoAtencion } from '../src/lib/horario.js'
 import { esSolicitudDeAsesor, respuestaFAQPublica } from '../src/lib/assistant-faq.js'
-import { isValidPassword, LOGIN_FAILURE_LIMIT, LOGIN_LOCKOUT_SECONDS } from '../src/lib/auth-security.js'
+import {
+  isValidColombianPhone,
+  isValidEmail,
+  isValidPassword,
+  LOGIN_FAILURE_LIMIT,
+  LOGIN_LOCKOUT_SECONDS,
+  normalizeColombianPhone,
+  normalizeEmail,
+} from '../src/lib/auth-security.js'
 
 const COOKIE = 'carsystem_assessor'
 const FIREBASE_ORIGIN = 'https://car-system-solution.web.app'
@@ -609,14 +617,15 @@ ${escapePromptData(JSON.stringify(internalContext)).slice(0, 56000)}
 }
 
 function validContact(body) {
-  const phone = typeof body.telefono === 'string' ? body.telefono.trim().replace(/[^\d+]/g, '').slice(0, 20) : ''
-  const email = typeof body.correo === 'string' ? body.correo.trim().toLowerCase().slice(0, 254) : ''
-  const emailValid = !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  const phoneValid = !phone || /^\+?\d{7,15}$/.test(phone)
+  const rawPhone = typeof body.telefono === 'string' ? body.telefono.trim() : ''
+  const phone = rawPhone ? normalizeColombianPhone(rawPhone) : ''
+  const email = normalizeEmail(typeof body.correo === 'string' ? body.correo : '').slice(0, 254)
+  const emailValid = !email || isValidEmail(email)
+  const phoneValid = !rawPhone || isValidColombianPhone(rawPhone)
   return {
-    phone: phone || null,
-    email: email || null,
-    valid: Boolean(phone || email) && emailValid && phoneValid,
+    phone: phoneValid && phone ? phone : null,
+    email: emailValid && email ? email : null,
+    valid: Boolean(rawPhone || email) && emailValid && phoneValid,
   }
 }
 
@@ -849,14 +858,15 @@ async function handleAuth(request, env, url, route) {
     const account = await loadProfile()
     if (!account) return json({ error: 'cuenta_no_encontrada' }, 404)
     const name = value(body, 'nombre', 80)
-    const email = value(body, 'email', 254).toLowerCase()
+    const email = normalizeEmail(value(body, 'email', 254))
     const contact = validContact({ telefono: body.telefono })
     const workshop = value(body, 'taller', 120)
     const city = value(body, 'ciudad', 80)
     if (
       name.length < 2
-      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || !isValidEmail(email)
       || !contact.valid
+      || !contact.phone
       || (account.customer_type === 'workshop' && (workshop.length < 2 || city.length < 2))
     ) return json({ error: 'datos_invalidos' }, 400)
 
@@ -935,10 +945,10 @@ async function handleAuth(request, env, url, route) {
     const session = await getSession(request, env)
     if (!session) return json({ autenticado: false }, 200, { 'Cache-Control': 'no-store' })
     if (session.role === 'admin') return json({ autenticado: true, role: 'admin', nombre: session.sub }, 200, { 'Cache-Control': 'no-store' })
-    const account = await env.DB?.prepare('SELECT a.id, p.full_name, a.email, a.customer_type FROM customer_accounts a JOIN people p ON p.id = a.person_id WHERE a.id = ?')
+    const account = await env.DB?.prepare('SELECT a.id, p.full_name, p.phone, a.email, a.customer_type FROM customer_accounts a JOIN people p ON p.id = a.person_id WHERE a.id = ?')
       .bind(session.sub).first()
     if (!account) return json({ autenticado: false }, 200, { 'Cache-Control': 'no-store' })
-    return json({ autenticado: true, role: 'customer', id: account.id, nombre: account.full_name, email: account.email, tipo: account.customer_type }, 200, { 'Cache-Control': 'no-store' })
+    return json({ autenticado: true, role: 'customer', id: account.id, nombre: account.full_name, email: account.email, telefono: account.phone || '', tipo: account.customer_type }, 200, { 'Cache-Control': 'no-store' })
   }
 
   if (route === 'logout' && request.method === 'POST') {
@@ -955,7 +965,7 @@ async function handleAuth(request, env, url, route) {
 
   if (route === 'register') {
     const name = value(body, 'nombre', 80)
-    const email = value(body, 'email', 254).toLowerCase()
+    const email = normalizeEmail(value(body, 'email', 254))
     const phone = validContact({ telefono: body.telefono, correo: email })
     const password = typeof body.clave === 'string' ? body.clave : ''
     const type = body.tipo
@@ -966,7 +976,7 @@ async function handleAuth(request, env, url, route) {
       || !sessionSecret(env)
       || sessionSecret(env).length < 32
       || name.length < 2
-      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || !isValidEmail(email)
       || !phone.valid
       || !phone.phone
       || !['workshop', 'individual'].includes(type)
@@ -1112,14 +1122,14 @@ async function createOrder(request, env, url) {
     return json({ error: 'datos_invalidos' }, 400)
   }
   const name = value(body, 'nombre', 80)
-  const email = value(body, 'correo', 254).toLowerCase()
+  const email = normalizeEmail(value(body, 'correo', 254))
   const phone = validContact({ telefono: body.celular, correo: email })
   const city = value(body, 'ciudad', 80)
   const address = value(body, 'direccion', 200)
   const type = body.tipoCliente
   const items = Array.isArray(body.items) ? body.items : []
   if (
-    name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    name.length < 2 || !isValidEmail(email)
     || !phone.valid || !phone.phone || city.length < 2 || address.length < 5
     || !['workshop', 'individual'].includes(type)
     || body.consentimiento !== true

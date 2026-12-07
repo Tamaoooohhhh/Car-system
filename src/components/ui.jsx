@@ -58,21 +58,49 @@ function ImagenConRespaldo({ src, alt, className = '', alFallar }) {
   )
 }
 
-export function ImagenProducto({ p, className = '' }) {
-  const [url] = urlsImagenes(p)
+export function ImagenProducto({ p, className = '', iconSize = 32 }) {
+  const urls = urlsImagenes(p)
+  const [fallidas, setFallidas] = useState([])
+  const visibles = urls.filter((url) => !fallidas.includes(url))
+  const [indice, setIndice] = useState(0)
+
+  useEffect(() => {
+    setFallidas([])
+    setIndice(0)
+  }, [p?.sku, p?.imagenUrl, p?.imageUrl, p?.image_url])
+
+  useEffect(() => {
+    if (visibles.length <= 1) return undefined
+    const timer = window.setInterval(() => {
+      setIndice((prev) => (prev + 1) % visibles.length)
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [visibles.length])
+
+  const activa = visibles.length ? indice % visibles.length : 0
+
   return (
     <div className={`relative w-full overflow-hidden rounded-lg bg-teal-tint ${className}`}>
-      <div className="aspect-video w-full">
-        <ImagenConRespaldo
-          src={url}
-          alt={p.producto}
-          className="size-full object-cover"
-          alFallar={() => {}}
-        />
+      <div className="aspect-video relative w-full">
+        {visibles.length > 0 ? (
+          visibles.map((url, index) => (
+            <img
+              key={url}
+              src={url}
+              alt={index === activa ? p.producto : ''}
+              loading={index === 0 ? 'lazy' : 'eager'}
+              decoding="async"
+              aria-hidden={index !== activa}
+              className={`absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out ${index === activa ? 'opacity-100' : 'opacity-0'}`}
+              onError={() => setFallidas((prev) => (prev.includes(url) ? prev : [...prev, url]))}
+            />
+          ))
+        ) : (
+          <div className="grid size-full place-items-center text-teal-ink">
+            <IconoCategoria categoria={p?.categoria} size={iconSize} />
+          </div>
+        )}
       </div>
-      <span className="pointer-events-none absolute left-3 top-3 grid place-items-center size-9 rounded-md bg-white/85 text-teal-ink shadow-sm">
-        <IconoCategoria categoria={p.categoria} size={19} />
-      </span>
     </div>
   )
 }

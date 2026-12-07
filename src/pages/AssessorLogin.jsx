@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LockKeyhole } from 'lucide-react'
 import { apiFetch, setAuthToken } from '../lib/api.js'
-import { isValidPassword } from '../lib/auth-security.js'
+import {
+  isValidColombianPhone,
+  isValidEmail,
+  isValidPassword,
+  normalizeColombianPhone,
+  normalizeEmail,
+} from '../lib/auth-security.js'
 
 function mensajeBloqueo(segundos) {
   if (segundos >= 3600) return '1 hora'
@@ -44,9 +50,21 @@ export default function AssessorLogin() {
     setMensajeError('')
     const form = event.currentTarget
     const body = Object.fromEntries(new FormData(form))
-    if (registrar && !isValidPassword(body.clave)) {
-      setMensajeError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.')
-      return
+    if (registrar) {
+      if (!isValidColombianPhone(body.telefono)) {
+        setMensajeError('Escribe un celular colombiano válido de 10 dígitos que empiece por 3.')
+        return
+      }
+      if (!isValidEmail(body.email)) {
+        setMensajeError('Escribe un correo electrónico válido.')
+        return
+      }
+      if (!isValidPassword(body.clave)) {
+        setMensajeError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.')
+        return
+      }
+      body.telefono = normalizeColombianPhone(body.telefono)
+      body.email = normalizeEmail(body.email)
     }
     setEnviando(true)
     try {
@@ -127,7 +145,8 @@ export default function AssessorLogin() {
                 )}
                 <div>
                   <label htmlFor="account-phone" className="mb-1 block text-sm font-semibold">Teléfono</label>
-                  <input id="account-phone" name="telefono" className="input" type="tel" autoComplete="tel" required maxLength={20} />
+                  <input id="account-phone" name="telefono" className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" required maxLength={20} />
+                  <p className="mt-1 text-xs text-muted">Celular de Colombia (10 dígitos, empieza por 3).</p>
                 </div>
               </>
             ) : (

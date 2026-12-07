@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, CreditCard, Landmark, Loader2, Lock, MessageCircle } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
 import { apiFetch } from '../lib/api.js'
 import { cop } from '../lib/format.js'
 import { useCatalog } from '../lib/catalog-store.jsx'
+import { isValidColombianPhone, isValidEmail, normalizeColombianPhone, normalizeEmail } from '../lib/auth-security.js'
 import { Cabecera } from '../components/ui.jsx'
 import { Consentimiento, Field, inputProps } from '../components/forms.jsx'
 
@@ -23,8 +24,8 @@ const FORM_VACIO = {
 function validar(f) {
   const e = {}
   if (!f.nombre.trim()) e.nombre = 'Escribe tu nombre completo o la razón social.'
-  if (!/^\S+@\S+\.\S+$/.test(f.correo)) e.correo = 'Escribe un correo válido para enviarte el comprobante.'
-  if (f.celular.length !== 10) e.celular = 'Escribe un celular de 10 dígitos, sin espacios.'
+  if (!isValidEmail(f.correo)) e.correo = 'Escribe un correo electrónico válido para enviarte el comprobante.'
+  if (!isValidColombianPhone(f.celular)) e.celular = 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.'
   if (!f.ciudad.trim()) e.ciudad = 'Indica la ciudad.'
   if (!f.direccion.trim()) e.direccion = 'Indica la dirección de entrega.'
   if (f.metodo === 'tarjeta') {
@@ -66,13 +67,32 @@ function Resumen({ items, total, porSku }) {
 export default function Pago() {
   const q = useQuote()
   const nav = useNavigate()
+  const { user } = useOutletContext() || {}
+  const cuentaCliente = user?.autenticado && user?.role === 'customer' ? user : null
   const { porSku, loading: cargandoCatalogo, error: errorCatalogo, recargar } = useCatalog()
-  const [f, setF] = useState(() => ({ ...FORM_VACIO, nombre: q.datos.nombre, consentimiento: q.datos.consentimiento }))
+  const [f, setF] = useState(() => ({
+    ...FORM_VACIO,
+    nombre: q.datos.nombre || '',
+    correo: q.datos.correo || '',
+    celular: normalizeColombianPhone(q.datos.telefono || ''),
+    consentimiento: q.datos.consentimiento,
+  }))
   const [errores, setErrores] = useState({})
   const [errorPedido, setErrorPedido] = useState('')
   const [estado, setEstado] = useState('editando') // editando | procesando | rechazado
   const set = (patch) => setF((s) => ({ ...s, ...patch }))
   const { items } = q
+
+  useEffect(() => {
+    if (!cuentaCliente) return
+    setF((s) => ({
+      ...s,
+      nombre: s.nombre || cuentaCliente.nombre || '',
+      correo: s.correo || cuentaCliente.email || '',
+      celular: s.celular || normalizeColombianPhone(cuentaCliente.telefono || ''),
+      tipoCliente: cuentaCliente.tipo === 'workshop' ? 'workshop' : 'individual',
+    }))
+  }, [cuentaCliente])
   const total = items.reduce((sum, item) => sum + (porSku(item.sku)?.precioCop || 0) * item.qty, 0)
   const productosConPrecio = !cargandoCatalogo && !errorCatalogo && items.every((item) => {
     const product = porSku(item.sku)
@@ -112,9 +132,9 @@ export default function Pago() {
         method: 'POST',
         body: JSON.stringify({
           nombre: f.nombre.trim(),
-          tipoCliente: f.tipoCliente,
-          correo: f.correo.trim(),
-          celular: f.celular,
+          tipoCliente: cuentaCliente ? (cuentaCliente.tipo === 'workshop' ? 'workshop' : 'individual') : f.tipoCliente,
+          correo: normalizeEmail(f.correo),
+          celular: normalizeColombianPhone(f.celular),
           ciudad: f.ciudad.trim(),
           direccion: f.direccion.trim(),
           notas: f.notas.trim(),
@@ -156,11 +176,13 @@ export default function Pago() {
             <Field id="nombre" label="Nombre completo o razón social" error={errores.nombre}>
               <input {...inputProps('nombre', errores.nombre)} autoComplete="name" value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} />
             </Field>
-            <Field id="tipoCliente" label="Tipo de cliente">
-              <select {...inputProps('tipoCliente')} value={f.tipoCliente} onChange={(e) => set({ tipoCliente: e.target.value })}>
-                <option value="individual">Particular</option><option value="workshop">Taller</option>
-              </select>
-            </Field>
+            {!cuentaCliente && (
+              <Field id="tipoCliente" label="Tipo de cliente">
+                <select {...inputProps('tipoCliente')} value={f.tipoCliente} onChange={(e) => set({ tipoCliente: e.target.value })}>
+                  <option value="individual">Particular</option><option value="workshop">Taller</option>
+                </select>
+              </Field>
+            )}
             <div className="grid sm:grid-cols-2 gap-5">
               <Field id="correo" label="Correo electrónico" error={errores.correo} hint="Aquí llega el comprobante.">
                 <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" value={f.correo} onChange={(e) => set({ correo: e.target.value })} />

@@ -1,44 +1,48 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useOutletContext } from 'react-router-dom'
 import { CreditCard, Minus, Plus, Trash2 } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
 import { useCatalog } from '../lib/catalog-store.jsx'
 import { enviarSolicitud } from '../lib/requests.js'
-import { Cabecera, IconoCategoria } from '../components/ui.jsx'
+import { isValidColombianPhone, isValidEmail, normalizeColombianPhone, normalizeEmail } from '../lib/auth-security.js'
+import { Cabecera, ImagenProducto } from '../components/ui.jsx'
 import { Consentimiento, Envio, Field, inputProps } from '../components/forms.jsx'
 
-export function validarDatos(d, { exigirVehiculo = true } = {}) {
+export function validarDatos(d, { exigirVehiculo = true, exigirTipo = true } = {}) {
   const e = {}
   if (!d.nombre.trim()) e.nombre = 'Escribe tu nombre para que el asesor sepa con quién hablar.'
-  if (!d.tipo) e.tipo = 'Cuéntanos si eres taller o propietario de un vehículo.'
+  if (exigirTipo && !d.tipo) e.tipo = 'Cuéntanos si eres taller o propietario de un vehículo.'
   if (exigirVehiculo && !d.placa.trim() && (!d.marca.trim() || !d.linea.trim())) e.marca = 'Indica la marca y línea del vehículo o la placa.'
-  if (!d.telefono.trim() && !d.correo.trim()) e.contacto = 'Indica un teléfono o un correo para responderte.'
-  if (d.correo.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo.trim())) e.correo = 'Escribe un correo válido.'
-  if (d.telefono.trim() && (!/^\+?[\d\s()-]{7,20}$/.test(d.telefono.trim()) || d.telefono.replace(/\D/g, '').length < 7 || d.telefono.replace(/\D/g, '').length > 15)) e.telefono = 'Escribe un teléfono válido.'
+  if (!d.telefono.trim()) e.telefono = 'Escribe un celular de Colombia (10 dígitos, empieza por 3).'
+  else if (!isValidColombianPhone(d.telefono)) e.telefono = 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.'
+  if (!d.correo.trim()) e.correo = 'Escribe tu correo electrónico.'
+  else if (!isValidEmail(d.correo)) e.correo = 'Escribe un correo electrónico válido.'
   if (!d.consentimiento) e.consentimiento = 'Necesitamos tu autorización para tratar tus datos y atender la solicitud.'
   return e
 }
 
-export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el asesor (opcional)' }) {
+export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el asesor (opcional)', ocultarTipo = false }) {
   return (
     <div className="grid gap-5">
-      <div className="grid sm:grid-cols-2 gap-5">
+      <div className={`grid gap-5 ${ocultarTipo ? '' : 'sm:grid-cols-2'}`}>
         <Field id="nombre" label="Nombre" error={errores.nombre}>
           <input {...inputProps('nombre', errores.nombre)} autoComplete="name" value={datos.nombre} onChange={(e) => set({ nombre: e.target.value })} />
         </Field>
-        <Field id="tipo" label="Soy" error={errores.tipo}>
-          <select {...inputProps('tipo', errores.tipo)} value={datos.tipo} onChange={(e) => set({ tipo: e.target.value })}>
-            <option value="">Selecciona…</option>
-            <option value="taller">Taller mecánico</option>
-            <option value="particular">Propietario de un vehículo</option>
-          </select>
-        </Field>
+        {!ocultarTipo && (
+          <Field id="tipo" label="Soy" error={errores.tipo}>
+            <select {...inputProps('tipo', errores.tipo)} value={datos.tipo} onChange={(e) => set({ tipo: e.target.value })}>
+              <option value="">Selecciona…</option>
+              <option value="taller">Taller mecánico</option>
+              <option value="particular">Propietario de un vehículo</option>
+            </select>
+          </Field>
+        )}
       </div>
       <div className="grid sm:grid-cols-2 gap-5">
-        <Field id="telefono" label="Teléfono (opcional)" error={errores.telefono || errores.contacto}>
-          <input {...inputProps('telefono', errores.telefono || errores.contacto)} type="tel" autoComplete="tel" value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
+        <Field id="telefono" label="Teléfono" error={errores.telefono}>
+          <input {...inputProps('telefono', errores.telefono)} type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" maxLength={20} value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
         </Field>
-        <Field id="correo" label="Correo electrónico (opcional)" error={errores.correo}>
+        <Field id="correo" label="Correo electrónico" error={errores.correo}>
           <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
         </Field>
       </div>
@@ -68,16 +72,30 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
 
 export default function Cotizacion() {
   const q = useQuote()
+  const { user } = useOutletContext() || {}
+  const cuentaCliente = user?.autenticado && user?.role === 'customer' ? user : null
+  const tipoCuenta = cuentaCliente ? (cuentaCliente.tipo === 'workshop' ? 'taller' : 'particular') : ''
   const { porSku, loading: cargandoCatalogo, error: errorCatalogo, recargar } = useCatalog()
   const [errores, setErrores] = useState({})
   const { items, datos } = q
 
+  useEffect(() => {
+    if (!cuentaCliente) return
+    const patch = {}
+    if (datos.tipo !== tipoCuenta) patch.tipo = tipoCuenta
+    if (!datos.nombre.trim() && cuentaCliente.nombre) patch.nombre = cuentaCliente.nombre
+    if (!datos.telefono.trim() && cuentaCliente.telefono) patch.telefono = cuentaCliente.telefono
+    if (!datos.correo.trim() && cuentaCliente.email) patch.correo = cuentaCliente.email
+    if (Object.keys(patch).length) q.datosSet(patch)
+  }, [cuentaCliente, tipoCuenta, datos.tipo, datos.nombre, datos.telefono, datos.correo, q.datosSet])
+
   const enviar = async () => {
+    const tipoFinal = cuentaCliente ? cuentaCliente.tipo : (datos.tipo === 'taller' ? 'workshop' : 'individual')
     const resultado = await enviarSolicitud('/api/solicitudes/cotizacion', {
       nombre: datos.nombre,
-      tipoCliente: datos.tipo === 'taller' ? 'workshop' : 'individual',
-      telefono: datos.telefono,
-      correo: datos.correo,
+      tipoCliente: tipoFinal,
+      telefono: normalizeColombianPhone(datos.telefono),
+      correo: normalizeEmail(datos.correo),
       marca: datos.marca,
       linea: datos.linea,
       anio: datos.anio,
@@ -92,7 +110,7 @@ export default function Cotizacion() {
   }
 
   const validar = () => {
-    const e = validarDatos(datos)
+    const e = validarDatos(datos, { exigirTipo: !cuentaCliente })
     if (items.length === 0 && !datos.notas.trim()) e.items = 'Agrega al menos una referencia o describe en las notas lo que necesitas.'
     if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) e.items = 'Una referencia ya no está en el catálogo. Actualiza el catálogo antes de enviar.'
     setErrores(e)
@@ -125,7 +143,7 @@ export default function Cotizacion() {
                 if (!p) return <li key={i.sku} className="py-4 border-b border-line text-sm text-bad">{i.qty} × {i.sku}: no disponible en el catálogo actual.</li>
                 return (
                   <li key={i.sku} className="flex flex-wrap items-center gap-4 py-4 border-b border-line">
-                    <span className="grid place-items-center size-10 rounded-md bg-teal-tint text-teal-ink"><IconoCategoria categoria={p.categoria} size={20} /></span>
+                    <ImagenProducto p={p} className="w-20 shrink-0 rounded-md" iconSize={20} />
                     <div className="grow min-w-[12rem]">
                       <Link to={`/catalogo/${p.sku}`} className="font-semibold hover:underline">{p.producto}</Link>
                       <p className="text-xs text-muted mono">{p.sku} · {p.referencia}</p>
@@ -147,7 +165,7 @@ export default function Cotizacion() {
 
         <form className="grid gap-6 bg-paper border border-line rounded-xl p-6 md:p-8 self-start" onSubmit={(e) => e.preventDefault()} noValidate>
           <h2 className="text-2xl">Tus datos</h2>
-          <CamposCliente datos={datos} set={q.datosSet} errores={errores} />
+          <CamposCliente datos={datos} set={q.datosSet} errores={errores} ocultarTipo={Boolean(cuentaCliente)} />
           <Consentimiento checked={datos.consentimiento} onChange={(v) => q.datosSet({ consentimiento: v })} error={errores.consentimiento} />
           <div>
             <p className="text-sm text-muted">Al enviar, tu solicitud quedará guardada para que CarSystem prepare una cotización. El precio, la disponibilidad y el plazo se confirman en esa cotización.</p>

@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '../lib/api.js'
-import { isValidPassword } from '../lib/auth-security.js'
+import {
+  isValidColombianPhone,
+  isValidEmail,
+  isValidPassword,
+  normalizeColombianPhone,
+  normalizeEmail,
+} from '../lib/auth-security.js'
 
 const API_ERRORS = {
   datos_invalidos: 'Revisa el nombre, el teléfono y los datos del taller.',
@@ -72,6 +78,18 @@ export default function Perfil() {
     setSuccess('')
     const form = event.currentTarget
     const body = Object.fromEntries(new FormData(form))
+    if (!isValidEmail(body.email)) {
+      setError('Escribe un correo electrónico válido.')
+      setSaving(false)
+      return
+    }
+    if (!isValidColombianPhone(body.telefono)) {
+      setError('Escribe un celular colombiano válido de 10 dígitos que empiece por 3.')
+      setSaving(false)
+      return
+    }
+    body.email = normalizeEmail(body.email)
+    body.telefono = normalizeColombianPhone(body.telefono)
     try {
       const response = await apiFetch('/api/auth/profile', {
         method: 'PUT',
@@ -99,6 +117,18 @@ export default function Perfil() {
     setPasswordSuccess('')
     const form = event.currentTarget
     const body = Object.fromEntries(new FormData(form))
+    if (!isValidEmail(body.email)) {
+      setError('Escribe un correo electrónico válido.')
+      setSaving(false)
+      return
+    }
+    if (!isValidColombianPhone(body.telefono)) {
+      setError('Escribe un celular colombiano válido de 10 dígitos que empiece por 3.')
+      setSaving(false)
+      return
+    }
+    body.email = normalizeEmail(body.email)
+    body.telefono = normalizeColombianPhone(body.telefono)
     if (!isValidPassword(body.claveNueva)) {
       setPasswordError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.')
       setSavingPassword(false)
