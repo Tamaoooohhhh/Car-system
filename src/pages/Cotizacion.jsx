@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { CreditCard, Minus, Plus, Trash2 } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
@@ -22,6 +22,13 @@ export function validarDatos(d, { exigirVehiculo = true, exigirTipo = true } = {
 }
 
 export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el asesor (opcional)', ocultarTipo = false }) {
+  const errorTelefono = datos.telefono.trim()
+    ? (isValidColombianPhone(datos.telefono) ? '' : 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.')
+    : errores.telefono
+  const errorCorreo = datos.correo.trim()
+    ? (isValidEmail(datos.correo) ? '' : 'Escribe un correo electrónico válido.')
+    : errores.correo
+
   return (
     <div className="grid gap-5">
       <div className={`grid gap-5 ${ocultarTipo ? '' : 'sm:grid-cols-2'}`}>
@@ -39,11 +46,11 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
         )}
       </div>
       <div className="grid sm:grid-cols-2 gap-5">
-        <Field id="telefono" label="Teléfono" error={errores.telefono}>
-          <input {...inputProps('telefono', errores.telefono)} type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" maxLength={20} value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
+        <Field id="telefono" label="Teléfono" error={errorTelefono}>
+          <input {...inputProps('telefono', errorTelefono)} type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" maxLength={20} value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
         </Field>
-        <Field id="correo" label="Correo electrónico" error={errores.correo}>
-          <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
+        <Field id="correo" label="Correo electrónico" error={errorCorreo}>
+          <input {...inputProps('correo', errorCorreo)} type="email" autoComplete="email" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
         </Field>
       </div>
       <fieldset className="grid gap-5">
@@ -77,17 +84,23 @@ export default function Cotizacion() {
   const tipoCuenta = cuentaCliente ? (cuentaCliente.tipo === 'workshop' ? 'taller' : 'particular') : ''
   const { porSku, loading: cargandoCatalogo, error: errorCatalogo, recargar } = useCatalog()
   const [errores, setErrores] = useState({})
+  const [avisoStock, setAvisoStock] = useState({})
+  const prefilledAccountRef = useRef('')
   const { items, datos } = q
 
   useEffect(() => {
-    if (!cuentaCliente) return
-    const patch = {}
-    if (datos.tipo !== tipoCuenta) patch.tipo = tipoCuenta
+    if (!cuentaCliente) {
+      prefilledAccountRef.current = ''
+      return
+    }
+    if (prefilledAccountRef.current === cuentaCliente.id) return
+    prefilledAccountRef.current = cuentaCliente.id
+    const patch = { tipo: tipoCuenta }
     if (!datos.nombre.trim() && cuentaCliente.nombre) patch.nombre = cuentaCliente.nombre
     if (!datos.telefono.trim() && cuentaCliente.telefono) patch.telefono = cuentaCliente.telefono
     if (!datos.correo.trim() && cuentaCliente.email) patch.correo = cuentaCliente.email
-    if (Object.keys(patch).length) q.datosSet(patch)
-  }, [cuentaCliente, tipoCuenta, datos.tipo, datos.nombre, datos.telefono, datos.correo, q.datosSet])
+    q.datosSet(patch)
+  }, [cuentaCliente, tipoCuenta])
 
   const enviar = async () => {
     const tipoFinal = cuentaCliente ? cuentaCliente.tipo : (datos.tipo === 'taller' ? 'workshop' : 'individual')
@@ -112,7 +125,18 @@ export default function Cotizacion() {
   const validar = () => {
     const e = validarDatos(datos, { exigirTipo: !cuentaCliente })
     if (items.length === 0 && !datos.notas.trim()) e.items = 'Agrega al menos una referencia o describe en las notas lo que necesitas.'
-    if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) e.items = 'Una referencia ya no está en el catálogo. Actualiza el catálogo antes de enviar.'
+    if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) {
+      e.items = 'Una referencia ya no está en el catálogo. Actualiza el catálogo antes de enviar.'
+    } else if (!cargandoCatalogo) {
+      const sinStock = items.find((item) => {
+        const p = porSku(item.sku)
+        return p && typeof p.stockDisponible === 'number' && item.qty > p.stockDisponible
+      })
+      if (sinStock) {
+        const p = porSku(sinStock.sku)
+        e.items = `No hay stock suficiente para ${p.producto} (disponible: ${Math.max(0, p.stockDisponible)}). Ajusta la cantidad.`
+      }
+    }
     setErrores(e)
     return Object.keys(e).length === 0
   }
@@ -141,17 +165,43 @@ export default function Cotizacion() {
               {items.map((i) => {
                 const p = porSku(i.sku)
                 if (!p) return <li key={i.sku} className="py-4 border-b border-line text-sm text-bad">{i.qty} × {i.sku}: no disponible en el catálogo actual.</li>
+                const maxStock = typeof p.stockDisponible === 'number' ? Math.max(0, p.stockDisponible) : null
+                const quitarUnidad = () => {
+                  setAvisoStock((prev) => ({ ...prev, [i.sku]: '' }))
+                  q.cantidad(i.sku, i.qty - 1)
+                }
+                const sumarUnidad = () => {
+                  if (maxStock !== null && i.qty >= maxStock) {
+                    setAvisoStock((prev) => ({
+                      ...prev,
+                      [i.sku]: maxStock === 0
+                        ? 'No hay stock disponible para este producto.'
+                        : `No hay más stock disponible (máximo ${maxStock} ${maxStock === 1 ? 'unidad' : 'unidades'}).`,
+                    }))
+                    return
+                  }
+                  setAvisoStock((prev) => ({ ...prev, [i.sku]: '' }))
+                  q.cantidad(i.sku, i.qty + 1)
+                }
                 return (
                   <li key={i.sku} className="flex flex-wrap items-center gap-4 py-4 border-b border-line">
                     <ImagenProducto p={p} className="w-20 shrink-0 rounded-md" iconSize={20} />
                     <div className="grow min-w-[12rem]">
                       <Link to={`/catalogo/${p.sku}`} className="font-semibold hover:underline">{p.producto}</Link>
                       <p className="text-xs text-muted mono">{p.sku} · {p.referencia}</p>
+                      {maxStock !== null && i.qty > maxStock && (
+                        <p className="mt-1 text-xs font-medium text-bad" role="alert">
+                          No hay stock suficiente (disponible: {maxStock}).
+                        </p>
+                      )}
+                      {avisoStock[i.sku] && (
+                        <p className="mt-1 text-xs font-medium text-bad" role="alert">{avisoStock[i.sku]}</p>
+                      )}
                     </div>
                     <div className="flex items-center border border-[#9db0c0] rounded-md" role="group" aria-label={`Cantidad de ${p.producto}`}>
-                      <button type="button" className="size-10 grid place-items-center hover:bg-paper rounded-l-md" onClick={() => q.cantidad(i.sku, i.qty - 1)} aria-label="Quitar una unidad"><Minus size={16} aria-hidden="true" /></button>
+                      <button type="button" className="size-10 grid place-items-center hover:bg-paper rounded-l-md" onClick={quitarUnidad} aria-label="Quitar una unidad"><Minus size={16} aria-hidden="true" /></button>
                       <span className="w-10 text-center mono" aria-live="polite">{i.qty}</span>
-                      <button type="button" className="size-10 grid place-items-center hover:bg-paper rounded-r-md" onClick={() => q.cantidad(i.sku, i.qty + 1)} aria-label="Agregar una unidad"><Plus size={16} aria-hidden="true" /></button>
+                      <button type="button" className="size-10 grid place-items-center hover:bg-paper rounded-r-md" onClick={sumarUnidad} aria-label="Agregar una unidad"><Plus size={16} aria-hidden="true" /></button>
                     </div>
                     <button type="button" className="btn btn-sm btn-line" onClick={() => q.quitar(i.sku)} aria-label={`Quitar ${p.producto}`}><Trash2 size={15} aria-hidden="true" /></button>
                   </li>

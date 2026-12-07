@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Cog, Disc3, Filter, MoveVertical, Plus, Thermometer, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useQuote } from '../lib/quote.jsx'
+import { useCatalog } from '../lib/catalog-store.jsx'
 import { empresa } from '../config/empresa'
 import { cop } from '../lib/format.js'
 
@@ -150,17 +151,41 @@ export function GaleriaProducto({ p }) {
 
 export function BotonAgregar({ sku, small }) {
   const q = useQuote()
+  const catalog = useCatalog()
+  const product = catalog?.porSku?.(sku)
   const dentro = q.tiene(sku)
+  const sinStock = !dentro && typeof product?.stockDisponible === 'number' && product.stockDisponible <= 0
+  const [avisoSinStock, setAvisoSinStock] = useState(false)
+
+  useEffect(() => {
+    if (!sinStock && avisoSinStock) setAvisoSinStock(false)
+  }, [sinStock, avisoSinStock])
+
+  const pulsar = () => {
+    if (dentro) {
+      q.quitar(sku)
+      return
+    }
+    if (sinStock) {
+      setAvisoSinStock(true)
+      return
+    }
+    q.agregar(sku)
+  }
+
   return (
-    <button
-      type="button"
-      className={`btn ${dentro ? 'btn-line' : 'btn-dark'} ${small ? 'btn-sm' : ''}`}
-      onClick={() => (dentro ? q.quitar(sku) : q.agregar(sku))}
-      aria-pressed={dentro}
-    >
-      {dentro ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
-      {dentro ? 'En tu carrito' : 'Agregar al carrito'}
-    </button>
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        className={`btn ${dentro || sinStock ? 'btn-line' : 'btn-dark'} ${small ? 'btn-sm' : ''}`}
+        onClick={pulsar}
+        aria-pressed={dentro}
+      >
+        {dentro ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+        {dentro ? 'En tu carrito' : sinStock ? 'Sin stock' : 'Agregar al carrito'}
+      </button>
+      {avisoSinStock && <span className="text-xs font-medium text-bad" role="alert">No hay stock disponible.</span>}
+    </div>
   )
 }
 

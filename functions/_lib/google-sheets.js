@@ -657,6 +657,7 @@ export async function readInventoryAvailability(env, fetcher = fetch) {
         stockRegistrado,
         stockFisico,
         stockMinimo,
+        stock: Math.max(0, stock),
         disponibilidad,
       })
     }

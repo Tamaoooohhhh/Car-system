@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, CreditCard, Landmark, Loader2, Lock, MessageCircle } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
@@ -80,11 +80,24 @@ export default function Pago() {
   const [errores, setErrores] = useState({})
   const [errorPedido, setErrorPedido] = useState('')
   const [estado, setEstado] = useState('editando') // editando | procesando | rechazado
+  const prefilledAccountRef = useRef('')
   const set = (patch) => setF((s) => ({ ...s, ...patch }))
   const { items } = q
 
+  const errorCorreoVivo = f.correo.trim()
+    ? (isValidEmail(f.correo) ? '' : 'Escribe un correo electrónico válido para enviarte el comprobante.')
+    : errores.correo
+  const errorCelularVivo = f.celular.trim()
+    ? (isValidColombianPhone(f.celular) ? '' : 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.')
+    : errores.celular
+
   useEffect(() => {
-    if (!cuentaCliente) return
+    if (!cuentaCliente) {
+      prefilledAccountRef.current = ''
+      return
+    }
+    if (prefilledAccountRef.current === cuentaCliente.id) return
+    prefilledAccountRef.current = cuentaCliente.id
     setF((s) => ({
       ...s,
       nombre: s.nombre || cuentaCliente.nombre || '',
@@ -98,6 +111,12 @@ export default function Pago() {
     const product = porSku(item.sku)
     return product && Number.isSafeInteger(product.precioCop) && product.precioCop > 0
   })
+  const itemSinStock = !cargandoCatalogo && !errorCatalogo
+    ? items.find((item) => {
+      const product = porSku(item.sku)
+      return product && typeof product.stockDisponible === 'number' && item.qty > product.stockDisponible
+    })
+    : null
 
   if (items.length === 0) {
     return (
@@ -118,6 +137,10 @@ export default function Pago() {
     e.preventDefault()
     const err = validar(f)
     if (!productosConPrecio) err.items = 'No se puede calcular el pedido con seguridad sin precios vigentes del catálogo.'
+    if (itemSinStock) {
+      const prod = porSku(itemSinStock.sku)
+      err.items = `No hay stock suficiente para ${prod?.producto || itemSinStock.sku} (disponible: ${Math.max(0, prod?.stockDisponible ?? 0)}). Ajusta la cantidad en tu carrito.`
+    }
     setErrores(err)
     if (Object.keys(err).length) {
       document.getElementById(Object.keys(err)[0])?.focus()
@@ -147,9 +170,11 @@ export default function Pago() {
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error === 'almacenamiento_no_configurado'
         ? 'El almacenamiento de pedidos no está configurado todavía.'
-        : data.error === 'pago_rechazado'
-          ? 'El pago fue rechazado. Verifica los datos o elige otro método.'
-          : 'No se pudo registrar el pedido. Inténtalo nuevamente.')
+        : data.error === 'sin_stock'
+          ? `No hay stock suficiente para ${data.producto || 'una referencia'} (disponible: ${data.disponible ?? 0}). Ajusta la cantidad en tu carrito.`
+          : data.error === 'pago_rechazado'
+            ? 'El pago fue rechazado. Verifica los datos o elige otro método.'
+            : 'No se pudo registrar el pedido. Inténtalo nuevamente.')
       sessionStorage.setItem(`carsystem.receipt.${data.id}`, data.receiptToken)
       q.limpiar()
       nav(`/pago/exito/${data.id}`, { replace: true })
@@ -184,11 +209,11 @@ export default function Pago() {
               </Field>
             )}
             <div className="grid sm:grid-cols-2 gap-5">
-              <Field id="correo" label="Correo electrónico" error={errores.correo} hint="Aquí llega el comprobante.">
-                <input {...inputProps('correo', errores.correo)} type="email" autoComplete="email" value={f.correo} onChange={(e) => set({ correo: e.target.value })} />
+              <Field id="correo" label="Correo electrónico" error={errorCorreoVivo} hint="Aquí llega el comprobante.">
+                <input {...inputProps('correo', errorCorreoVivo)} type="email" autoComplete="email" value={f.correo} onChange={(e) => set({ correo: e.target.value })} />
               </Field>
-              <Field id="celular" label="Celular (WhatsApp)" error={errores.celular} hint="Por aquí te escribe el asesor.">
-                <input {...inputProps('celular', errores.celular)} inputMode="numeric" autoComplete="tel-national" value={f.celular} onChange={(e) => set({ celular: SOLO_DIGITOS(e.target.value, 10) })} />
+              <Field id="celular" label="Celular (WhatsApp)" error={errorCelularVivo} hint="Por aquí te escribe el asesor.">
+                <input {...inputProps('celular', errorCelularVivo)} inputMode="numeric" autoComplete="tel-national" placeholder="3001234567" maxLength={20} value={f.celular} onChange={(e) => set({ celular: e.target.value })} />
               </Field>
             </div>
             <div className="grid sm:grid-cols-[12rem_1fr] gap-5">

@@ -23,8 +23,16 @@ export default function AssessorLogin() {
   const navigate = useNavigate()
   const [registrar, setRegistrar] = useState(false)
   const [tipo, setTipo] = useState('individual')
+  const [telefono, setTelefono] = useState('')
+  const [correo, setCorreo] = useState('')
   const [mensajeError, setMensajeError] = useState('')
   const [enviando, setEnviando] = useState(false)
+  const errorTelefonoVivo = registrar && telefono.trim() && !isValidColombianPhone(telefono)
+    ? 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.'
+    : ''
+  const errorCorreoVivo = registrar && correo.trim() && !isValidEmail(correo)
+    ? 'Escribe un correo electrónico válido.'
+    : ''
   const params = new URLSearchParams(window.location.search)
   const errorUrl = {
     configuracion: 'El acceso administrativo no está configurado todavía.',
@@ -145,8 +153,10 @@ export default function AssessorLogin() {
                 )}
                 <div>
                   <label htmlFor="account-phone" className="mb-1 block text-sm font-semibold">Teléfono</label>
-                  <input id="account-phone" name="telefono" className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" required maxLength={20} />
-                  <p className="mt-1 text-xs text-muted">Celular de Colombia (10 dígitos, empieza por 3).</p>
+                  <input id="account-phone" name="telefono" className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" required maxLength={20} value={telefono} onChange={(event) => setTelefono(event.target.value)} aria-invalid={errorTelefonoVivo ? 'true' : undefined} />
+                  {errorTelefonoVivo
+                    ? <p className="mt-1 text-xs text-bad" role="alert">{errorTelefonoVivo}</p>
+                    : <p className="mt-1 text-xs text-muted">Celular de Colombia (10 dígitos, empieza por 3).</p>}
                 </div>
               </>
             ) : (
@@ -158,7 +168,8 @@ export default function AssessorLogin() {
             {registrar && (
               <div>
                 <label htmlFor="account-email" className="mb-1 block text-sm font-semibold">Correo electrónico</label>
-                <input id="account-email" name="email" className="input" type="email" autoComplete="email" required maxLength={254} />
+                <input id="account-email" name="email" className="input" type="email" autoComplete="email" required maxLength={254} value={correo} onChange={(event) => setCorreo(event.target.value)} aria-invalid={errorCorreoVivo ? 'true' : undefined} />
+                {errorCorreoVivo && <p className="mt-1 text-xs text-bad" role="alert">{errorCorreoVivo}</p>}
               </div>
             )}
             <div>

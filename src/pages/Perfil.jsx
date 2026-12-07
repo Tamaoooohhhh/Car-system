@@ -172,6 +172,12 @@ export default function Perfil() {
 
   const editable = profile.role !== 'admin'
   const tipoCuenta = profile.tipo === 'workshop' ? 'Taller' : profile.tipo === 'individual' ? 'Particular' : 'Asesor'
+  const errorEmailVivo = (profile.email || '').trim() && !isValidEmail(profile.email)
+    ? 'Escribe un correo electrónico válido.'
+    : ''
+  const errorTelefonoVivo = (profile.telefono || '').trim() && !isValidColombianPhone(profile.telefono)
+    ? 'Escribe un celular colombiano válido de 10 dígitos que empiece por 3.'
+    : ''
 
   return (
     <section className="wrap py-10 md:py-16">
@@ -196,8 +202,10 @@ export default function Perfil() {
               </div>
               <div>
                 <label htmlFor="profile-email" className="label">Correo electrónico</label>
-                <input id="profile-email" name="email" className="input" type="email" autoComplete="email" required maxLength={254} value={profile.email || ''} onChange={(event) => setProfile({ ...profile, email: event.target.value })} />
-                <p className="mt-1 text-xs text-muted">El correo también es tu usuario para iniciar sesión.</p>
+                <input id="profile-email" name="email" className="input" type="email" autoComplete="email" required maxLength={254} value={profile.email || ''} onChange={(event) => setProfile({ ...profile, email: event.target.value })} aria-invalid={errorEmailVivo ? 'true' : undefined} />
+                {errorEmailVivo
+                  ? <p className="mt-1 text-xs text-bad" role="alert">{errorEmailVivo}</p>
+                  : <p className="mt-1 text-xs text-muted">El correo también es tu usuario para iniciar sesión.</p>}
               </div>
               {profile.email !== originalEmail && (
                 <div>
@@ -207,7 +215,8 @@ export default function Perfil() {
               )}
               <div>
                 <label htmlFor="profile-phone" className="label">Teléfono</label>
-                <input id="profile-phone" name="telefono" className="input" type="tel" autoComplete="tel" required maxLength={20} value={profile.telefono || ''} onChange={(event) => setProfile({ ...profile, telefono: event.target.value })} />
+                <input id="profile-phone" name="telefono" className="input" type="tel" inputMode="numeric" autoComplete="tel" required maxLength={20} value={profile.telefono || ''} onChange={(event) => setProfile({ ...profile, telefono: event.target.value })} aria-invalid={errorTelefonoVivo ? 'true' : undefined} />
+                {errorTelefonoVivo && <p className="mt-1 text-xs text-bad" role="alert">{errorTelefonoVivo}</p>}
               </div>
               {profile.tipo === 'workshop' && (
                 <>

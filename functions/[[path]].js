@@ -684,14 +684,30 @@ async function saveQuoteRequest(request, env, url) {
 
   if (!isGoogleSheetsConfigured(env)) return json({ error: 'catalogo_no_disponible' }, 503)
   let quoteCatalog
+  let inventoryItems = []
   try {
-    quoteCatalog = await readProductCatalog(env)
+    ;[quoteCatalog, inventoryItems] = await Promise.all([
+      readProductCatalog(env),
+      readInventoryAvailability(env),
+    ])
   } catch (error) {
     console.error('[sheets] No se pudo validar el catálogo de cotizaciones.', error.code || 'error_interno', error.status || 0)
     return json({ error: 'catalogo_no_disponible' }, 503)
   }
   const productsBySku = new Map(quoteCatalog.map((product) => [product.sku, product]))
   if (!items.every((item) => productsBySku.has(item.sku))) return json({ error: 'datos_invalidos' }, 400)
+  const stockBySku = new Map(inventoryItems.map((item) => [item.sku.toUpperCase(), item.stock]))
+  for (const item of items) {
+    const disponible = stockBySku.get(item.sku.toUpperCase())
+    if (disponible !== undefined && Number(item.cantidad) > disponible) {
+      return json({
+        error: 'sin_stock',
+        sku: item.sku,
+        producto: productsBySku.get(item.sku)?.producto || item.sku,
+        disponible: Math.max(0, disponible),
+      }, 409)
+    }
+  }
 
   const personId = crypto.randomUUID()
   const consentId = crypto.randomUUID()
@@ -1146,14 +1162,30 @@ async function createOrder(request, env, url) {
   const skus = [...normalizedItems.keys()]
   if (!isGoogleSheetsConfigured(env)) return json({ error: 'catalogo_no_disponible' }, 503)
   let sheetProducts
+  let inventoryItems = []
   try {
-    sheetProducts = await readProductCatalog(env)
+    ;[sheetProducts, inventoryItems] = await Promise.all([
+      readProductCatalog(env),
+      readInventoryAvailability(env),
+    ])
   } catch (error) {
     console.error('[sheets] No se pudo validar el pedido contra el catálogo.', error.code || 'error_interno', error.status || 0)
     return json({ error: 'catalogo_no_disponible' }, 503)
   }
   const productsBySku = new Map(sheetProducts.map((product) => [product.sku, product]))
   if (!skus.every((sku) => productsBySku.has(sku))) return json({ error: 'productos_invalidos' }, 400)
+  const stockBySku = new Map(inventoryItems.map((item) => [item.sku.toUpperCase(), item.stock]))
+  for (const [sku, quantity] of normalizedItems) {
+    const disponible = stockBySku.get(sku.toUpperCase())
+    if (disponible !== undefined && quantity > disponible) {
+      return json({
+        error: 'sin_stock',
+        sku,
+        producto: productsBySku.get(sku)?.producto || sku,
+        disponible: Math.max(0, disponible),
+      }, 409)
+    }
+  }
   const selectedProducts = skus.map((sku) => productsBySku.get(sku))
   if (selectedProducts.some((product) => !Number.isSafeInteger(product.precioCop) || product.precioCop < 1)) {
     return json({ error: 'precio_no_disponible' }, 409)
@@ -2089,8 +2121,16 @@ async function handleApi(request, env, url) {
   if (path === '/api/catalogo' && request.method === 'GET') {
     if (!isGoogleSheetsConfigured(env)) return json({ error: 'google_sheets_no_configurado' }, 503)
     try {
-      const products = await readProductCatalog(env)
-      return json({ productos: products, origen: 'google_sheets' }, 200, { 'Cache-Control': 'no-store' })
+      const [products, inventoryItems] = await Promise.all([
+        readProductCatalog(env),
+        readInventoryAvailability(env),
+      ])
+      const stockBySku = new Map(inventoryItems.map((item) => [item.sku.toUpperCase(), item.stock]))
+      const enriched = products.map((product) => ({
+        ...product,
+        stockDisponible: stockBySku.has(product.sku.toUpperCase()) ? stockBySku.get(product.sku.toUpperCase()) : null,
+      }))
+      return json({ productos: enriched, origen: 'google_sheets' }, 200, { 'Cache-Control': 'no-store' })
     } catch (error) {
       console.error('[sheets] No se pudo consultar el catálogo público.', error.code || 'error_interno', error.status || 0)
       return json({ error: 'catalogo_no_disponible' }, 503)
