@@ -26,6 +26,15 @@ const QUOTE_HEADERS = [
   'estado',
   'motivo_perdida',
 ]
+const VENTAS_HEADERS = [
+  'venta_id',
+  'cotizacion_id',
+  'fecha',
+  'cliente_id',
+  'sku',
+  'cantidad',
+  'valor_cop',
+]
 const PRODUCT_HEADERS = [
   'sku',
   'producto',
@@ -462,6 +471,67 @@ export async function appendQuoteToGoogleSheets(env, record, fetcher = fetch) {
   const rows = quoteRows({ ...record, client })
   if (!matchingIds.length) await appendValues(config, token, 'clientes!A:L', [rows.clientRow], fetcher)
   await appendValues(config, token, 'cotizaciones!A:I', rows.quoteRows, fetcher)
+}
+
+export async function appendSaleToGoogleSheets(env, { order, client, items }, fetcher = fetch) {
+  const config = configFrom(env)
+  const token = await accessToken(config, fetcher)
+  const query = rangeQuery([
+    'clientes!A1:L1',
+    'ventas!A1:G1',
+    'clientes!A2:A',
+    'clientes!I2:I',
+  ])
+  const headers = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
+  assertHeaders(headers.valueRanges?.[0]?.values, CLIENT_HEADERS, 'clientes')
+  assertHeaders(headers.valueRanges?.[1]?.values, VENTAS_HEADERS, 'ventas')
+
+  const phone = normalizedPhone(client.phone)
+  const existingIds = headers.valueRanges?.[2]?.values || []
+  const existingPhones = headers.valueRanges?.[3]?.values || []
+  const matchingIds = phone
+    ? existingPhones.flatMap((row, index) =>
+      normalizedPhone(row?.[0]) === phone && existingIds[index]?.[0]
+        ? [String(existingIds[index][0])]
+        : [],
+    )
+    : []
+  if (matchingIds.length > 1) throw new GoogleSheetsError('google_sheets_client_phone_ambiguous')
+
+  const clientId = matchingIds[0] || client.id
+  if (!matchingIds.length) {
+    const segment = client.type === 'workshop' ? 'Taller' : 'Particular'
+    const clientRow = [
+      clientId,
+      client.name,
+      segment,
+      'Web',
+      client.city || '',
+      '',
+      order.createdAt.slice(0, 10),
+      '',
+      client.phone || '',
+      '',
+      '',
+      'Sí',
+    ]
+    await appendValues(config, token, 'clientes!A:L', [clientRow], fetcher)
+  }
+
+  const fechaVenta = order.createdAt.slice(0, 10)
+  const baseId = `V-${order.id.slice(0, 8).toUpperCase()}`
+  const ventaRows = items.map((item, idx) => [
+    items.length === 1 ? baseId : `${baseId}-${idx + 1}`,
+    '',
+    fechaVenta,
+    clientId,
+    item.sku,
+    item.quantity,
+    item.unitPriceCop * item.quantity,
+  ])
+  if (ventaRows.length) {
+    await appendValues(config, token, 'ventas!A:G', ventaRows, fetcher)
+  }
 }
 
 const CAMPANA_HEADERS = [
