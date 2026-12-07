@@ -72,7 +72,7 @@ const fetcher = async (input, init = {}) => {
     return Response.json({ access_token: 'test-access-token' })
   }
   if (url.pathname.endsWith('/values:batchGet')) {
-    if (url.searchParams.getAll('ranges').includes('productos!A:A')) {
+    if (url.searchParams.getAll('ranges').includes('productos!A1:K1')) {
       // Sin columna imagen_url en este mock (formato antiguo de 10 columnas).
       return Response.json({ valueRanges: [{ values: [productHeaders] }] })
     }
@@ -118,7 +118,7 @@ const fetcherConImagen = async (input, init = {}) => {
   const url = new URL(input)
   if (url.href === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token' })
   if (url.pathname.endsWith('/values:batchGet')) {
-    if (url.searchParams.getAll('ranges').includes('productos!A:A')) {
+    if (url.searchParams.getAll('ranges').includes('productos!A1:K1')) {
       return Response.json({ valueRanges: [{ values: [managedHeadersConImagen] }] })
     }
     if (url.searchParams.getAll('ranges').includes('productos!A:K')) {

@@ -259,11 +259,8 @@ export function mapProductValues(valueRanges) {
 export async function readProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  const query = rangeQuery(['productos!A:A'])
-  const headers = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
-  const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
-  // Lectura compatible: si la hoja aún no tiene la columna imagen_url, se lee sin ella.
-  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
+  // Lectura compatible: si la hoja aún no tiene la columna imagen_url (K), se lee sin ella.
+  const { conImagen } = await columnasProductos(config, token, fetcher)
   const queryRange = conImagen ? 'productos!A:K' : 'productos!A:I'
   const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
   const products = mapProducts(response.valueRanges, conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 9), conImagen)
@@ -275,10 +272,7 @@ export async function readProductCatalog(env, fetcher = fetch) {
 export async function readManagedProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  const query = rangeQuery(['productos!A:A'])
-  const headers = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
-  const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
-  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
+  const { conImagen } = await columnasProductos(config, token, fetcher)
   const queryRange = conImagen ? 'productos!A:K' : 'productos!A:J'
   const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
   const columnHeaders = conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 10)
@@ -305,11 +299,12 @@ function productValues(product) {
 }
 
 // Detecta si la pestaña productos ya tiene la columna imagen_url (K).
+// Lee la fila 1 completa (A1:K1): con rango de una sola columna K1 no llegaba.
 async function columnasProductos(config, token, fetcher) {
   const headers = await sheetsRequest(
     config,
     token,
-    `values:batchGet?${rangeQuery(['productos!A:A'])}`,
+    `values:batchGet?${rangeQuery(['productos!A1:K1'])}`,
     { method: 'GET' },
     fetcher,
   )
