@@ -46,3 +46,4 @@ firebase-debug.log
 .dev.vars
 .dev.vars.*
 
+demo-dist/
