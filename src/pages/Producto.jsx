@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, Info } from 'lucide-react'
 import { useCatalog } from '../lib/catalog-store.jsx'
 import { cop } from '../lib/format.js'
-import { BotonAgregar, IconoCategoria, TarjetaProducto } from '../components/ui.jsx'
+import { BotonAgregar, GaleriaProducto, TarjetaProducto } from '../components/ui.jsx'
 import { NoEncontrada } from './Info.jsx'
 
 export default function Producto() {
@@ -33,8 +33,8 @@ export default function Producto() {
       <Link to="/catalogo" className="inline-flex items-center gap-1 text-sm link"><ChevronLeft size={16} aria-hidden="true" /> Volver al catálogo</Link>
       <div className="mt-6 grid gap-10 lg:grid-cols-[1.3fr_0.7fr]">
         <div>
-          <div className="flex items-center gap-3">
-            <span className="grid place-items-center size-12 rounded-md bg-teal-tint text-teal-ink"><IconoCategoria categoria={p.categoria} size={26} /></span>
+          <GaleriaProducto p={p} />
+          <div className="mt-6 flex items-center gap-3">
             <span className="chip chip-neutral">{p.categoria}</span>
           </div>
           <h1 className="mt-5 text-4xl md:text-5xl">{p.producto}</h1>

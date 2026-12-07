@@ -43,11 +43,12 @@ assert.deepEqual(products, [{
   compatibilidad: 'Modelo T 2018-2022',
   especificacion: '16 válvulas',
   garantiaMeses: 24,
+  imagenUrl: null,
 }])
 assert.equal(products[0].precioCop, 123000)
 assert.equal(JSON.stringify(products).includes('proveedor'), false)
 assert.throws(
-  () => mapProductValues([{ values: [['sku', 'producto']] }]),
+  () => mapProductValues([{ values: [['sku', 'producto', 'categoria']] }]),
   { code: 'google_sheets_productos_headers_invalid' },
 )
 assert.throws(
@@ -71,6 +72,10 @@ const fetcher = async (input, init = {}) => {
     return Response.json({ access_token: 'test-access-token' })
   }
   if (url.pathname.endsWith('/values:batchGet')) {
+    if (url.searchParams.getAll('ranges').includes('productos!A:A')) {
+      // Sin columna imagen_url en este mock (formato antiguo de 10 columnas).
+      return Response.json({ valueRanges: [{ values: [productHeaders] }] })
+    }
     if (url.searchParams.getAll('ranges').includes('productos!A:I')) {
       return Response.json({ valueRanges: productRanges })
     }
@@ -101,6 +106,33 @@ const fetcher = async (input, init = {}) => {
 
 assert.deepEqual(await readProductCatalog(env, fetcher), products)
 assert.deepEqual(await readManagedProductCatalog(env, fetcher), [{ ...products[0], proveedor: 'Proveedor T' }])
+
+// Con columna imagen_url en la hoja (formato nuevo de 11 columnas).
+const imageUrl = 'https://pub-fd964ff3337b4969880ea50af25dc95d.r2.dev/CarSystem/EL-401%20Bateria%2012V%2060Ah%20-%201%20principal.png'
+const imageUrl2 = 'https://pub-fd964ff3337b4969880ea50af25dc95d.r2.dev/CarSystem/EL-401%20Bateria%2012V%2060Ah%20-%202%20frontal.png'
+const imageUrl3 = 'https://pub-fd964ff3337b4969880ea50af25dc95d.r2.dev/CarSystem/EL-401%20Bateria%2012V%2060Ah%20-%203%20planta.png'
+const publicHeadersConImagen = [...productHeaders.slice(0, 9), 'imagen_url']
+const managedHeadersConImagen = [...productHeaders, 'imagen_url']
+const productRowConImagen = [...productRow, `${imageUrl}|${imageUrl2}|${imageUrl3}`]
+const fetcherConImagen = async (input, init = {}) => {
+  const url = new URL(input)
+  if (url.href === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token' })
+  if (url.pathname.endsWith('/values:batchGet')) {
+    if (url.searchParams.getAll('ranges').includes('productos!A:A')) {
+      return Response.json({ valueRanges: [{ values: [managedHeadersConImagen] }] })
+    }
+    if (url.searchParams.getAll('ranges').includes('productos!A:K')) {
+      return Response.json({ valueRanges: [{ values: [managedHeadersConImagen, productRowConImagen] }] })
+    }
+    throw new Error(`Unexpected range: ${url.searchParams.getAll('ranges')}`)
+  }
+  return Response.json({ updates: { updatedRows: 1 } })
+}
+const catalogoConImagen = await readProductCatalog(env, fetcherConImagen)
+assert.equal(catalogoConImagen[0].imagenUrl, `${imageUrl}|${imageUrl2}|${imageUrl3}`)
+const gestionadoConImagen = await readManagedProductCatalog(env, fetcherConImagen)
+assert.equal(gestionadoConImagen[0].imagenUrl, `${imageUrl}|${imageUrl2}|${imageUrl3}`)
+assert.equal(gestionadoConImagen[0].proveedor, 'Proveedor T')
 
 calls.length = 0
 await appendGoogleSheetProduct(env, { ...products[0], sku: 'TST-02', proveedor: 'Proveedor T' }, fetcher)

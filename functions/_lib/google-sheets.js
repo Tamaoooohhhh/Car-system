@@ -37,8 +37,12 @@ const PRODUCT_HEADERS = [
   'especificacion',
   'garantia_meses',
   'proveedor',
+  'imagen_url',
 ]
-const PUBLIC_PRODUCT_HEADERS = PRODUCT_HEADERS.slice(0, 9)
+const PUBLIC_PRODUCT_HEADERS = [
+  ...PRODUCT_HEADERS.slice(0, 9),
+  PRODUCT_HEADERS[10],
+]
 
 export class GoogleSheetsError extends Error {
   constructor(code, status = 0) {
@@ -170,6 +174,33 @@ function text(value, maxLength) {
     .slice(0, maxLength)
 }
 
+const MAX_IMAGENES_PRODUCTO = 3
+
+// Acepta hasta 3 URLs separadas por "|". Cada una debe ser https con pathname
+// imprimible (sin espacios ni comillas) para evitar inyección en atributos HTML.
+export function parseImagenesProducto(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return []
+  const urls = []
+  for (const parte of raw.split('|')) {
+    const url = parte.trim()
+    if (!url) continue
+    let parsed
+    try {
+      parsed = new URL(url)
+    } catch {
+      continue
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) continue
+    if (/[\s"'<>]/.test(url)) continue
+    if (urls.length < MAX_IMAGENES_PRODUCTO && !urls.includes(parsed.toString())) urls.push(parsed.toString())
+  }
+  return urls
+}
+
+function imagenesColumna(urls) {
+  return urls.join('|')
+}
+
 function mapProducts(values, headers, includeSupplier) {
   const rows = values?.[0]?.values || []
   assertHeaders(rows, headers, 'productos')
@@ -208,6 +239,7 @@ function mapProducts(values, headers, includeSupplier) {
       compatibilidad: text(cell(row, 6), 500),
       especificacion: text(cell(row, 7), 500),
       garantiaMeses,
+      imagenUrl: imagenesColumna(parseImagenesProducto(String(cell(row, 10) ?? ''))) || null,
     }
     if (includeSupplier) product.proveedor = text(cell(row, 9), 120)
     products.push(product)
@@ -217,16 +249,25 @@ function mapProducts(values, headers, includeSupplier) {
 
 export function mapProductValues(valueRanges) {
   const values = valueRanges?.[0]?.values || []
-  const headers = values[0]?.length === PRODUCT_HEADERS.length ? PRODUCT_HEADERS : PUBLIC_PRODUCT_HEADERS
-  return mapProducts(valueRanges, headers, headers.length === PRODUCT_HEADERS.length)
+  const ancho = values[0]?.length || 0
+  // El ancho debe coincidir con un formato conocido: 9 (público), 10 (con proveedor) o 11 (con imágenes).
+  if (![9, 10, 11].includes(ancho)) throw new GoogleSheetsError('google_sheets_productos_headers_invalid')
+  const headers = ancho === PRODUCT_HEADERS.length ? PRODUCT_HEADERS : PUBLIC_PRODUCT_HEADERS.slice(0, ancho)
+  return mapProducts(valueRanges, headers, ancho === PRODUCT_HEADERS.length)
 }
 
 export async function readProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  const query = rangeQuery(['productos!A:I'])
-  const response = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
-  const products = mapProducts(response.valueRanges, PUBLIC_PRODUCT_HEADERS, false)
+  const query = rangeQuery(['productos!A:A'])
+  const headers = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
+  const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
+  // Lectura compatible: si la hoja aún no tiene la columna imagen_url, se lee sin ella.
+  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
+  const queryRange = conImagen ? 'productos!A:K' : 'productos!A:I'
+  const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
+  const products = mapProducts(response.valueRanges, conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 9), conImagen)
+    .map(({ proveedor, ...publico }) => publico)
   if (!products.length) throw new GoogleSheetsError('google_sheets_catalog_empty')
   return products
 }
@@ -234,15 +275,20 @@ export async function readProductCatalog(env, fetcher = fetch) {
 export async function readManagedProductCatalog(env, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
-  const query = rangeQuery(['productos!A:J'])
-  const response = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
-  const products = mapProducts(response.valueRanges, PRODUCT_HEADERS, true)
+  const query = rangeQuery(['productos!A:A'])
+  const headers = await sheetsRequest(config, token, `values:batchGet?${query}`, { method: 'GET' }, fetcher)
+  const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
+  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
+  const queryRange = conImagen ? 'productos!A:K' : 'productos!A:J'
+  const response = await sheetsRequest(config, token, `values:batchGet?${rangeQuery([queryRange])}`, { method: 'GET' }, fetcher)
+  const columnHeaders = conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 10)
+  const products = mapProducts(response.valueRanges, columnHeaders, true)
   if (!products.length) throw new GoogleSheetsError('google_sheets_catalog_empty')
   return products
 }
 
 function productValues(product) {
-  return [
+  const row = [
     product.sku,
     product.producto,
     product.categoria,
@@ -254,45 +300,69 @@ function productValues(product) {
     product.garantiaMeses,
     product.proveedor,
   ]
+  row.push(product.imagenUrl || '')
+  return row
+}
+
+// Detecta si la pestaña productos ya tiene la columna imagen_url (K).
+async function columnasProductos(config, token, fetcher) {
+  const headers = await sheetsRequest(
+    config,
+    token,
+    `values:batchGet?${rangeQuery(['productos!A:A'])}`,
+    { method: 'GET' },
+    fetcher,
+  )
+  const headerRow = headers?.valueRanges?.[0]?.values?.[0] || []
+  const conImagen = String(headerRow[10] || '').trim().toLowerCase() === PRODUCT_HEADERS[10]
+  const columnHeaders = conImagen ? PRODUCT_HEADERS : PRODUCT_HEADERS.slice(0, 10)
+  const rangoLectura = conImagen ? 'productos!A:K' : 'productos!A:J'
+  const rangoEscritura = conImagen ? 'productos!A:K' : 'productos!A:J'
+  return { conImagen, columnHeaders, rangoLectura, rangoEscritura }
 }
 
 export async function appendGoogleSheetProduct(env, product, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
+  const { columnHeaders, rangoLectura, rangoEscritura, conImagen } = await columnasProductos(config, token, fetcher)
   const current = await sheetsRequest(
     config,
     token,
-    `values:batchGet?${rangeQuery(['productos!A:J'])}`,
+    `values:batchGet?${rangeQuery([rangoLectura])}`,
     { method: 'GET' },
     fetcher,
   )
-  const products = mapProducts(current.valueRanges, PRODUCT_HEADERS, true)
+  const products = mapProducts(current.valueRanges, columnHeaders, true)
   if (products.some((item) => item.sku.toUpperCase() === product.sku.toUpperCase())) {
     throw new GoogleSheetsError('google_sheets_duplicate_sku')
   }
-  await appendValues(config, token, 'productos!A:J', [productValues(product)], fetcher)
+  const values = productValues(product)
+  await appendValues(config, token, rangoEscritura, [conImagen ? values : values.slice(0, 10)], fetcher)
 }
 
 export async function updateGoogleSheetProduct(env, sku, product, fetcher = fetch) {
   const config = configFrom(env)
   const token = await accessToken(config, fetcher)
+  const { columnHeaders, rangoLectura, rangoEscritura, conImagen } = await columnasProductos(config, token, fetcher)
   const current = await sheetsRequest(
     config,
     token,
-    `values:batchGet?${rangeQuery(['productos!A:J'])}`,
+    `values:batchGet?${rangeQuery([rangoLectura])}`,
     { method: 'GET' },
     fetcher,
   )
   const rows = current.valueRanges?.[0]?.values || []
-  assertHeaders(rows, PRODUCT_HEADERS, 'productos')
+  assertHeaders(rows, columnHeaders, 'productos')
   const rowIndex = rows.findIndex((row, index) => index > 0 && text(cell(row, 0), 64).toUpperCase() === sku.toUpperCase())
   if (rowIndex < 1) throw new GoogleSheetsError('google_sheets_product_not_found', 404)
-  const range = `productos!A${rowIndex + 1}:J${rowIndex + 1}`
+  const ultimaColumna = conImagen ? 'K' : 'J'
+  const range = `productos!A${rowIndex + 1}:${ultimaColumna}${rowIndex + 1}`
   const path = `values/${encodeURIComponent(range)}?valueInputOption=RAW`
+  const values = productValues({ ...product, sku: rows[rowIndex][0] })
   await sheetsRequest(config, token, path, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ majorDimension: 'ROWS', values: [productValues({ ...product, sku: rows[rowIndex][0] })] }),
+    body: JSON.stringify({ majorDimension: 'ROWS', values: [conImagen ? values : values.slice(0, 10)] }),
   }, fetcher)
 }
 

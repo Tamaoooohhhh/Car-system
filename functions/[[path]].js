@@ -2,6 +2,7 @@ import {
   appendGoogleSheetProduct,
   appendQuoteToGoogleSheets,
   isGoogleSheetsConfigured,
+  parseImagenesProducto,
   readManagedProductCatalog,
   readProductCatalog,
   updateGoogleSheetProduct,
@@ -328,6 +329,8 @@ function normalizeProductInput(body, fixedSku = '') {
     garantiaMeses: Number(body.garantiaMeses),
     proveedor: value(body, 'proveedor', 120),
   }
+  const imagenes = parseImagenesProducto(typeof body.imagenUrl === 'string' ? body.imagenUrl : '')
+  product.imagenUrl = imagenes.join('|')
   if (
     !/^[A-Z0-9._-]{1,64}$/.test(product.sku)
     || !product.producto

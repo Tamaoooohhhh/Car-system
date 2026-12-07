@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send } from 'lucide-react'
+import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
 import { cop } from '../lib/format.js'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 
@@ -64,6 +65,17 @@ const PRODUCTO_VACIO = {
   especificacion: '',
   garantiaMeses: '',
   proveedor: '',
+  imagenUrl: '',
+}
+
+// Acepta una o varias URLs (separadas por |) del bucket público R2 u otro https.
+function limpiarImagenes(valor) {
+  return String(valor || '')
+    .split('|')
+    .map((parte) => parte.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join('|')
 }
 
 export default function DashboardAsesores() {
@@ -225,6 +237,7 @@ export default function DashboardAsesores() {
       ...productoForm,
       precioCop: Number(productoForm.precioCop),
       garantiaMeses: Number(productoForm.garantiaMeses),
+      imagenUrl: limpiarImagenes(productoForm.imagenUrl),
     }
     try {
       const path = productoEditSku
@@ -255,6 +268,7 @@ export default function DashboardAsesores() {
   function editarProducto(producto) {
     setProductoEditSku(producto.sku)
     setProductoForm({
+      ...PRODUCTO_VACIO,
       ...producto,
       precioCop: String(producto.precioCop ?? ''),
       garantiaMeses: String(producto.garantiaMeses ?? ''),
@@ -472,13 +486,31 @@ export default function DashboardAsesores() {
                 <label className="text-sm">Garantía (meses)
                   <input className="input mt-1" type="number" min="0" max="120" step="1" required value={productoForm.garantiaMeses} onChange={(event) => setProductoForm({ ...productoForm, garantiaMeses: event.target.value })} />
                 </label>
+                <label className="text-sm md:col-span-2">Imágenes (opcional · hasta 3 URLs, separadas por |)</label>
+                <input
+                  className="input mt-1 md:col-span-2"
+                  placeholder="https://pub-xxx.r2.dev/CarSystem/SKU - 1 principal.png | https://… 2 frontal.png"
+                  value={productoForm.imagenUrl || ''}
+                  onChange={(event) => setProductoForm({ ...productoForm, imagenUrl: event.target.value })}
+                />
+                {productoForm.imagenUrl?.trim() && (
+                  <div className="md:col-span-2 flex gap-2">
+                    {productoForm.imagenUrl.split('|').filter(Boolean).slice(0, 3).map((url, index) => (
+                      <div key={index} className="w-32 overflow-hidden rounded-md border border-line bg-teal-tint">
+                        <div className="aspect-video w-full">
+                          <img src={url.trim()} alt="" className="size-full object-cover" onError={(e) => { e.currentTarget.parentElement.parentElement.style.opacity = '0.35' }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <label className="text-sm md:col-span-2">Compatibilidad
                   <textarea className="input mt-1" required maxLength={500} rows={2} placeholder="Marca, líneas y años exactamente confirmados" value={productoForm.compatibilidad} onChange={(event) => setProductoForm({ ...productoForm, compatibilidad: event.target.value })} />
                 </label>
                 <label className="text-sm md:col-span-2">Especificación
                   <textarea className="input mt-1" required maxLength={500} rows={2} value={productoForm.especificacion} onChange={(event) => setProductoForm({ ...productoForm, especificacion: event.target.value })} />
                 </label>
-                <p className="text-xs text-muted md:col-span-2">Se conservan los encabezados actuales de la hoja. Precio y garantía deben ser números; proveedor no se publica al cliente.</p>
+                <p className="text-xs text-muted md:col-span-2">Se conservan los encabezados actuales de la hoja. Precio y garantía deben ser números; proveedor no se publica al cliente. Las imágenes deben ser enlaces https (p. ej. del bucket R2); sin imágenes el producto muestra su ícono de categoría.</p>
                 <div className="flex gap-2 md:col-span-2">
                   <button type="submit" className="btn btn-dark" disabled={guardando}>
                     {guardando ? 'Guardando…' : productoEditSku ? 'Guardar cambios en Sheets' : 'Agregar a Sheets'}
@@ -487,10 +519,19 @@ export default function DashboardAsesores() {
                 </div>
               </form>
               <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
-                <table className="w-full min-w-[980px] text-left text-sm">
-                  <thead className="bg-paper"><tr>{['SKU', 'Producto', 'Precio COP', 'Compatibilidad', 'Proveedor', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
+                <table className="w-full min-w-[1080px] text-left text-sm">
+                  <thead className="bg-paper"><tr>{['Imagen', 'SKU', 'Producto', 'Precio COP', 'Compatibilidad', 'Proveedor', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
                   <tbody>
                     {productos.map((product) => <tr key={product.sku} className="border-t border-line align-top">
+                      <td className="p-3">
+                        <div className="w-24 overflow-hidden rounded-md border border-line bg-teal-tint">
+                          <div className="aspect-video w-full">
+                            {urlsImagenes(product)[0]
+                              ? <img src={urlsImagenes(product)[0]} alt="" className="size-full object-cover" loading="lazy" />
+                              : <span className="grid size-full place-items-center text-teal-ink"><IconoCategoria categoria={product.categoria} size={22} /></span>}
+                          </div>
+                        </div>
+                      </td>
                       <td className="p-3 font-mono text-xs">{product.sku}</td>
                       <td className="p-3"><span className="font-semibold">{product.producto}</span><span className="block text-xs text-muted">{product.marca} · {product.referencia} · {product.categoria}</span></td>
                       <td className="p-3 whitespace-nowrap">{product.precioCop === null ? 'Sin precio' : cop(product.precioCop)}</td>
@@ -498,7 +539,7 @@ export default function DashboardAsesores() {
                       <td className="p-3">{product.proveedor || '—'}</td>
                       <td className="p-3"><button type="button" className="btn btn-sm btn-line" onClick={() => editarProducto(product)}><Pencil size={14} aria-hidden="true" /> Editar</button></td>
                     </tr>)}
-                    {!cargandoProductos && !productos.length && <tr><td className="p-5 text-muted" colSpan="6">No hay productos para mostrar; verifica el acceso a la hoja.</td></tr>}
+                    {!cargandoProductos && !productos.length && <tr><td className="p-5 text-muted" colSpan="7">No hay productos para mostrar; verifica el acceso a la hoja.</td></tr>}
                   </tbody>
                 </table>
                 {cargandoProductos && <p className="p-5 text-sm text-muted" role="status">Leyendo productos de Google Sheets…</p>}
