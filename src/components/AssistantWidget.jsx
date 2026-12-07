@@ -127,6 +127,13 @@ export default function AssistantWidget({
     async function sincronizar() {
       try {
         const response = await apiFetch(`/api/chats/${chat.id}?token=${encodeURIComponent(chat.token)}`)
+        if (response.status === 404) {
+          if (active) {
+            setHistorial((current) => current.filter((item) => item.id !== chat.id))
+            setChat(chatVacio())
+          }
+          return
+        }
         if (!response.ok) throw new Error(`Chat API respondió ${response.status}`)
         const data = await response.json()
         if (active) {
@@ -157,7 +164,12 @@ export default function AssistantWidget({
         if (!response.ok) throw new Error(`Chat API respondió ${response.status}`)
         const data = await response.json()
         if (active && Array.isArray(data.conversaciones)) {
-          setHistorial((current) => combinarConversaciones(current, data.conversaciones))
+          const idsServidor = new Set(data.conversaciones.map((c) => c.id))
+          setHistorial((current) => combinarConversaciones(
+            current.filter((c) => !c.id || idsServidor.has(c.id)),
+            data.conversaciones,
+          ))
+          if (chat.id && !idsServidor.has(chat.id)) setChat(chatVacio())
         }
       } catch (error) {
         console.error('[assistant] No se pudo cargar el historial de la cuenta.', error)
@@ -476,6 +488,11 @@ export default function AssistantWidget({
     setCargandoHistorial(true)
     try {
       const response = await apiFetch(`/api/chats/${seleccionada.id}?token=${encodeURIComponent(seleccionada.token)}`)
+      if (response.status === 404) {
+        setHistorial((current) => current.filter((item) => item.id !== seleccionada.id))
+        setChat(chatVacio())
+        return
+      }
       if (!response.ok) throw new Error(`Chat API respondió ${response.status}`)
       const data = await response.json()
       setChat((current) => current.id === seleccionada.id

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send } from 'lucide-react'
+import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
 import DashboardAnalytics from '../components/DashboardAnalytics.jsx'
 import DashboardCampaigns from '../components/DashboardCampaigns.jsx'
@@ -337,6 +337,24 @@ export default function DashboardAsesores() {
     await cargarCampanas()
   }
 
+  async function borrarRegistro(tipo, id, etiqueta) {
+    if (!window.confirm(`¿Seguro que deseas borrar ${etiqueta}? Esta acción no se puede deshacer.`)) return
+    setGuardando(true)
+    setError('')
+    try {
+      await api(`/api/dashboard/${tipo}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      if (tipo === 'chats' && chatId === id) {
+        setChatId('')
+        setMensajes([])
+      }
+      await cargar()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
   const chatSeleccionado = chats.find((chat) => chat.id === chatId)
   const chatsPendientes = chats.filter((chat) => chat.status === 'waiting_advisor').length
   const cotizacionesPendientes = cotizaciones.filter((request) => request.status === 'received' || request.status === 'in_review').length
@@ -394,7 +412,7 @@ export default function DashboardAsesores() {
               <h2 className="text-2xl">Ventas y pedidos</h2>
               <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
                 <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="bg-paper"><tr>{['Pedido', 'Cliente', 'Fecha', 'Estado', 'Artículos', 'Total'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
+                  <thead className="bg-paper"><tr>{['Pedido', 'Cliente', 'Fecha', 'Estado', 'Artículos', 'Total', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
                   <tbody>
                     {pedidos.map((pedido) => <tr key={pedido.id} className="border-t border-line align-top">
                       <td className="p-3 font-mono text-xs">{pedido.id.slice(0, 8)}</td>
@@ -410,8 +428,13 @@ export default function DashboardAsesores() {
                       </select></td>
                       <td className="p-3">{pedido.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</td>
                       <td className="p-3 whitespace-nowrap">{cop(pedido.total_cop)}</td>
+                      <td className="p-3">
+                        <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('pedidos', pedido.id, `el pedido ${pedido.id.slice(0, 8)}`)} aria-label={`Borrar pedido ${pedido.id.slice(0, 8)}`}>
+                          <Trash2 size={14} aria-hidden="true" /> Borrar
+                        </button>
+                      </td>
                     </tr>)}
-                    {!pedidos.length && <tr><td className="p-5 text-muted" colSpan="6">Todavía no hay compras registradas.</td></tr>}
+                    {!pedidos.length && <tr><td className="p-5 text-muted" colSpan="7">Todavía no hay compras registradas.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -420,11 +443,10 @@ export default function DashboardAsesores() {
           {seccion === 'cotizaciones' && (
             <>
               <h2 className="text-2xl">Solicitudes de cotización</h2>
-              <p className="mt-1 text-sm text-muted">Aquí aparecen las solicitudes enviadas desde el formulario, incluidas las preparadas con el asistente.</p>
               <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
                 <table className="w-full min-w-[1050px] text-left text-sm">
                   <thead className="bg-paper">
-                    <tr>{['Cliente y contacto', 'Vehículo', 'Solicitud', 'Origen', 'Fecha', 'Estado'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
+                    <tr>{['Cliente y contacto', 'Vehículo', 'Solicitud', 'Origen', 'Fecha', 'Estado', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
                   </thead>
                   <tbody>
                     {cotizaciones.map((request) => (
@@ -457,9 +479,14 @@ export default function DashboardAsesores() {
                             <option value="closed">Cerrada</option>
                           </select>
                         </td>
+                        <td className="p-3">
+                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('cotizaciones', request.id, `la cotización de ${request.full_name}`)} aria-label={`Borrar cotización de ${request.full_name}`}>
+                            <Trash2 size={14} aria-hidden="true" /> Borrar
+                          </button>
+                        </td>
                       </tr>
                     ))}
-                    {!cotizaciones.length && <tr><td className="p-5 text-muted" colSpan="6">Todavía no hay cotizaciones enviadas.</td></tr>}
+                    {!cotizaciones.length && <tr><td className="p-5 text-muted" colSpan="7">Todavía no hay cotizaciones enviadas.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -501,8 +528,7 @@ export default function DashboardAsesores() {
             <>
               <div className="flex flex-wrap items-end gap-3">
                 <div className="mr-auto">
-                  <h2 className="text-2xl">Productos de Google Sheets</h2>
-                  <p className="mt-1 text-sm text-muted">La tienda y el asistente consultan directamente la pestaña <code>productos</code>. Los cambios se guardan allí, no en una copia local.</p>
+                  <h2 className="text-2xl">Productos del catálogo</h2>
                 </div>
                 <button type="button" className="btn btn-sm btn-line" onClick={cargarProductos} disabled={cargandoProductos}>
                   <RefreshCw size={15} aria-hidden="true" /> Actualizar
@@ -600,7 +626,7 @@ export default function DashboardAsesores() {
           {seccion === 'chats' && (
             <>
               <h2 className="text-2xl">Chats de clientes</h2>
-              <p className="mt-1 text-sm text-muted">La bandeja se actualiza automáticamente. Al tomar un chat, el bot deja de responder.</p>
+              <p className="mt-1 text-sm text-muted">Al tomar un chat, el asistente deja de responder.</p>
               {chatsPendientes > 0 && <p className="mt-3 rounded-lg bg-orange-tint px-4 py-3 text-sm font-semibold text-orange-ink" role="status" aria-live="polite">{chatsPendientes} {chatsPendientes === 1 ? 'cliente solicita' : 'clientes solicitan'} atención de un asesor.</p>}
               <div className="mt-5 grid min-h-[520px] gap-4 lg:grid-cols-[300px_1fr]">
                 <div className="overflow-y-auto rounded-xl border border-line bg-white" aria-label="Lista de conversaciones">
@@ -618,6 +644,9 @@ export default function DashboardAsesores() {
                       {chatSeleccionado.status === 'waiting_advisor' && <button className="btn btn-sm btn-primary" disabled={guardando} onClick={() => accionChat('take')}>Tomar chat</button>}
                       {chatSeleccionado.status === 'assigned' && <button className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('close')}>Finalizar atención</button>}
                       {chatSeleccionado.status === 'closed' && <button className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('reopen')}>Reactivar bot</button>}
+                      <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('chats', chatSeleccionado.id, `el chat de ${chatSeleccionado.customer_name || 'este cliente'}`)}>
+                        <Trash2 size={14} aria-hidden="true" /> Borrar chat
+                      </button>
                     </div>
                     <div className="grow space-y-3 overflow-y-auto bg-[#e8edf1] p-4" aria-live="polite">
                       {mensajes.map((message, index) => {

@@ -306,7 +306,7 @@ function corsHeaders(origin, requestOrigin) {
   if (!origin || !originPermitido(origin, requestOrigin)) return {}
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -1304,6 +1304,11 @@ async function dashboardApi(request, env, url) {
     const messages = await env.DB.prepare('SELECT id, role, content, created_at FROM assistant_messages WHERE conversation_id = ? ORDER BY created_at').bind(chatAction[1]).all()
     return json({ chat: conversation, mensajes: messages.results }, 200, { 'Cache-Control': 'no-store' })
   }
+  if (chatAction && request.method === 'DELETE' && !chatAction[2]) {
+    if (!originPermitido(request.headers.get('Origin'), url.origin)) return json({ error: 'origen_invalido' }, 403)
+    const result = await env.DB.prepare('DELETE FROM assistant_conversations WHERE id = ?').bind(chatAction[1]).run()
+    return result.meta.changes ? json({ ok: true }) : json({ error: 'chat_no_encontrado' }, 404)
+  }
   if (chatAction && request.method === 'POST' && chatAction[2]) {
     const [_, chatId, action] = chatAction
     const conversation = await env.DB.prepare('SELECT * FROM assistant_conversations WHERE id = ?').bind(chatId).first()
@@ -1493,6 +1498,12 @@ async function dashboardApi(request, env, url) {
       .bind(body.estado, value(body, 'id', 36)).run()
     return result.meta.changes ? json({ ok: true }) : json({ error: 'cotizacion_no_encontrada' }, 404)
   }
+  const quoteDeleteMatch = path.match(/^\/api\/dashboard\/cotizaciones\/([0-9a-f-]{36})$/i)
+  if (quoteDeleteMatch && request.method === 'DELETE') {
+    if (!originPermitido(request.headers.get('Origin'), url.origin)) return json({ error: 'origen_invalido' }, 403)
+    const result = await env.DB.prepare('DELETE FROM quote_requests WHERE id = ?').bind(quoteDeleteMatch[1]).run()
+    return result.meta.changes ? json({ ok: true }) : json({ error: 'cotizacion_no_encontrada' }, 404)
+  }
   if (path === '/api/dashboard/gastos' && request.method === 'GET') {
     const rows = await env.DB.prepare('SELECT e.id, e.description, e.amount_cop, e.spent_on, c.name AS category FROM expenses e JOIN expense_categories c ON c.id = e.category_id ORDER BY e.spent_on DESC, e.created_at DESC LIMIT 200').all()
     const categories = await env.DB.prepare('SELECT id, name FROM expense_categories ORDER BY name').all()
@@ -1523,6 +1534,12 @@ async function dashboardApi(request, env, url) {
     try { body = await requestJson(request, 2 * 1024) } catch { return json({ error: 'datos_invalidos' }, 400) }
     if (!['paid', 'confirmed', 'preparing', 'dispatched', 'delivered', 'cancelled'].includes(body.estado)) return json({ error: 'estado_invalido' }, 400)
     const result = await env.DB.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(body.estado, value(body.id, 'id', 36)).run()
+    return result.meta.changes ? json({ ok: true }) : json({ error: 'pedido_no_encontrado' }, 404)
+  }
+  const orderDeleteMatch = path.match(/^\/api\/dashboard\/pedidos\/([0-9a-f-]{36})$/i)
+  if (orderDeleteMatch && request.method === 'DELETE') {
+    if (!originPermitido(request.headers.get('Origin'), url.origin)) return json({ error: 'origen_invalido' }, 403)
+    const result = await env.DB.prepare('DELETE FROM orders WHERE id = ?').bind(orderDeleteMatch[1]).run()
     return result.meta.changes ? json({ ok: true }) : json({ error: 'pedido_no_encontrado' }, 404)
   }
   return json({ error: 'no_encontrado' }, 404)
