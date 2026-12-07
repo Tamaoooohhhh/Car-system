@@ -2,13 +2,21 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send } from 'lucide-react'
 import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
+import DashboardAnalytics from '../components/DashboardAnalytics.jsx'
+import DashboardCampaigns from '../components/DashboardCampaigns.jsx'
+import AdvisorAssistantPanel from '../components/AdvisorAssistantPanel.jsx'
 import { cop } from '../lib/format.js'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 
 async function api(path, options = {}) {
   const response = await apiFetch(path, options)
   const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error || `El servidor respondió ${response.status}`)
+  if (!response.ok) {
+    const err = new Error(data.error || `El servidor respondió ${response.status}`)
+    err.detalle = data.detalle || ''
+    err.status = data.status || response.status
+    throw err
+  }
   return data
 }
 
@@ -68,10 +76,10 @@ const PRODUCTO_VACIO = {
   imagenUrl: '',
 }
 
-// Acepta una o varias URLs (separadas por |) del bucket público R2 u otro https.
+// Acepta una o varias URLs (separadas por | o saltos de línea) del bucket público R2 u otro https.
 function limpiarImagenes(valor) {
   return String(valor || '')
-    .split('|')
+    .split(/[\|\n]+/)
     .map((parte) => parte.trim())
     .filter(Boolean)
     .slice(0, 3)
@@ -99,6 +107,8 @@ export default function DashboardAsesores() {
   const [productoForm, setProductoForm] = useState(PRODUCTO_VACIO)
   const [productoEditSku, setProductoEditSku] = useState('')
   const [cargandoProductos, setCargandoProductos] = useState(false)
+  const [campanas, setCampanas] = useState([])
+  const [cargandoCampanas, setCargandoCampanas] = useState(false)
   const [recordatoriosActivos, setRecordatoriosActivos] = useState(false)
   const [errorRecordatorios, setErrorRecordatorios] = useState('')
 
@@ -184,9 +194,23 @@ export default function DashboardAsesores() {
     return () => window.clearInterval(timer)
   }, [cargarMensajes, chatId])
 
+  const cargarCampanas = useCallback(async () => {
+    setCargandoCampanas(true)
+    try {
+      const data = await api('/api/dashboard/campanas')
+      setCampanas(data.campanas || [])
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setCargandoCampanas(false)
+    }
+  }, [])
+
   useEffect(() => {
     if (autenticado && seccion === 'productos') cargarProductos()
-  }, [autenticado, seccion, cargarProductos])
+    if (autenticado && seccion === 'campanas') cargarCampanas()
+  }, [autenticado, seccion, cargarProductos, cargarCampanas])
 
   async function salir() {
     try {
@@ -257,9 +281,12 @@ export default function DashboardAsesores() {
         producto_no_encontrado: 'No encontramos ese producto en Google Sheets.',
         google_sheets_no_configurado: 'Google Sheets no está configurado en este entorno.',
         catalogo_no_disponible: 'No se pudo leer productos desde Google Sheets.',
+        google_sheets_sin_permisos: 'La cuenta de servicio de Google no tiene permiso de edición en la hoja (compártela como Editor).',
+        google_sheets_encabezados_invalidos: 'Los encabezados de la pestaña productos en Google Sheets no coinciden con el formato esperado.',
         producto_no_guardado: 'Google Sheets rechazó el cambio; no se modificó el catálogo de la tienda.',
       }
-      setError(messages[e.message] || e.message)
+      const base = messages[e.message] || e.message
+      setError(e.message === 'producto_no_guardado' && e.detalle ? `${base} (${e.detalle})` : base)
     } finally {
       setGuardando(false)
     }
@@ -291,11 +318,32 @@ export default function DashboardAsesores() {
     }
   }
 
+  async function guardarCampana(form, editId) {
+    const payload = {
+      ...form,
+      inversionCop: Number(form.inversionCop || 0),
+      publicaciones: Number(form.publicaciones || 0),
+      alcance: Number(form.alcance || 0),
+      interacciones: Number(form.interacciones || 0),
+      clics: Number(form.clics || 0),
+      mensajes: Number(form.mensajes || 0),
+      contactos: Number(form.contactos || 0),
+      cotizaciones: Number(form.cotizaciones || 0),
+      ventas: Number(form.ventas || 0),
+      valorVentasCop: Number(form.valorVentasCop || 0),
+    }
+    const path = editId ? `/api/dashboard/campanas/${encodeURIComponent(editId)}` : '/api/dashboard/campanas'
+    await api(path, { method: editId ? 'PUT' : 'POST', body: JSON.stringify(payload) })
+    await cargarCampanas()
+  }
+
   const chatSeleccionado = chats.find((chat) => chat.id === chatId)
   const chatsPendientes = chats.filter((chat) => chat.status === 'waiting_advisor').length
   const cotizacionesPendientes = cotizaciones.filter((request) => request.status === 'received' || request.status === 'in_review').length
   const nav = [
     ['resumen', 'Resumen'],
+    ['copiloto', 'Copiloto IA'],
+    ['campanas', 'Campañas'],
     ['pedidos', 'Ventas y pedidos'],
     ['cotizaciones', 'Cotizaciones'],
     ['recordatorios', 'Recordatorios'],
@@ -328,15 +376,18 @@ export default function DashboardAsesores() {
         <section className="min-w-0">
           {error && <p className="mb-4 rounded-lg bg-bad-tint px-4 py-3 text-sm text-bad" role="alert">{error}</p>}
           {seccion === 'resumen' && (
-            <>
-              <h2 className="text-2xl">Resumen del negocio</h2>
-              <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Metric label="Pedidos" value={resumen?.orders?.count ?? '—'} />
-                <Metric label="Ventas registradas" value={cop(resumen?.orders?.revenue || 0)} />
-                <Metric label="Gastos" value={cop(resumen?.expenses?.total || 0)} />
-                <Metric label="Chats por atender" value={resumen?.conversationsWaiting ?? '—'} />
-              </div>
-            </>
+            <DashboardAnalytics resumen={resumen} onIrA={setSeccion} />
+          )}
+          {seccion === 'copiloto' && (
+            <AdvisorAssistantPanel />
+          )}
+          {seccion === 'campanas' && (
+            <DashboardCampaigns
+              campanas={campanas}
+              cargando={cargandoCampanas}
+              onRecargar={cargarCampanas}
+              onGuardar={guardarCampana}
+            />
           )}
           {seccion === 'pedidos' && (
             <>
@@ -495,7 +546,7 @@ export default function DashboardAsesores() {
                 />
                 {productoForm.imagenUrl?.trim() && (
                   <div className="md:col-span-2 flex gap-2">
-                    {productoForm.imagenUrl.split('|').filter(Boolean).slice(0, 3).map((url, index) => (
+                    {productoForm.imagenUrl.split(/[\|\n]+/).map((u) => u.trim()).filter(Boolean).slice(0, 3).map((url, index) => (
                       <div key={index} className="w-32 overflow-hidden rounded-md border border-line bg-teal-tint">
                         <div className="aspect-video w-full">
                           <img src={url.trim()} alt="" className="size-full object-cover" onError={(e) => { e.currentTarget.parentElement.parentElement.style.opacity = '0.35' }} />
@@ -604,8 +655,4 @@ export default function DashboardAsesores() {
       </div>
     </main>
   )
-}
-
-function Metric({ label, value }) {
-  return <article className="rounded-xl border border-line bg-white p-5"><p className="text-sm text-muted">{label}</p><p className="mt-2 text-2xl font-bold">{value}</p></article>
 }
