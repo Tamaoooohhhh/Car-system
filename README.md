@@ -23,7 +23,7 @@ CarSystem digitaliza el ciclo completo de venta de repuestos: el cliente explora
 
 | Módulo | Descripción |
 |---|---|
-| 🛒 **Catálogo en vivo** | Productos y precios leídos directamente de Google Sheets. Si la fuente no está disponible, la tienda lo indica en lugar de mostrar datos desactualizados. |
+| 🛒 **Catálogo en vivo** | Productos y precios leídos directamente de Google Sheets, con galería de imágenes hasta 16:9 servidas desde un bucket público de Cloudflare R2. Si la fuente no está disponible, la tienda lo indica en lugar de mostrar datos desactualizados. |
 | 📝 **Cotizaciones** | Carrito de cotización con tres orígenes (web, pieza específica, asistente). Cada envío guarda persona, vehículo, consentimiento de datos y artículos en D1, y agrega filas a las pestañas `clientes` y `cotizaciones` de Sheets. |
 | 💳 **Compras simuladas** | Checkout con tarjeta o PSE. Solo se persiste método de pago y estado: nunca números de tarjeta, vencimientos ni códigos. Recibo verificable por token firmado. |
 | 🤖 **Asistente con LLM** | Chat flotante alimentado por Groq. Solo puede usar herramientas de su canal (allowlist validada en el servidor), nunca inventa precios ni existencias, y prepara el formulario de cotización sin enviar nada: la persona confirma y envía. |
