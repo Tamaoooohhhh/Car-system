@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Megaphone, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { Pencil, Plus, RefreshCw } from 'lucide-react'
 import { cop, int } from '../lib/format.js'
 
 const CAMPANA_VACIA = {
@@ -73,8 +73,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <div className="mr-auto">
-          <h2 className="text-2xl flex items-center gap-2"><Megaphone size={22} /> Control de campañas (Google Sheets)</h2>
-          <p className="mt-1 text-sm text-muted">Sincronizado directamente con la pestaña <code>campanas</code> del Sheet.</p>
+          <h2 className="text-2xl">Campañas</h2>
         </div>
         <button type="button" className="btn btn-sm btn-line" onClick={onRecargar} disabled={cargando}>
           <RefreshCw size={15} aria-hidden="true" /> Actualizar
@@ -85,16 +84,16 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Inversión acumulada</p><p className="mt-1 text-2xl font-bold">{cop(totalInversion)}</p></div>
-        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Ventas atribuidas</p><p className="mt-1 text-2xl font-bold text-teal-ink">{cop(totalVentas)}</p></div>
-        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">ROI estimado</p><p className={`mt-1 text-2xl font-bold ${roiGlobal >= 0 ? 'text-emerald-700' : 'text-bad'}`}>{roiGlobal}%</p></div>
-        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Alcance y mensajes</p><p className="mt-1 text-2xl font-bold">{int(totalAlcance)}</p><p className="text-xs text-muted">{int(totalMensajes)} mensajes recibidos</p></div>
+        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Inversión</p><p className="mt-1 text-2xl font-semibold">{cop(totalInversion)}</p></div>
+        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Ventas atribuidas</p><p className="mt-1 text-2xl font-semibold text-teal-ink">{cop(totalVentas)}</p></div>
+        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">ROI estimado</p><p className={`mt-1 text-2xl font-semibold ${roiGlobal >= 0 ? 'text-emerald-700' : 'text-bad'}`}>{roiGlobal}%</p></div>
+        <div className="rounded-xl border border-line bg-white p-4"><p className="text-xs text-muted">Alcance</p><p className="mt-1 text-2xl font-semibold">{int(totalAlcance)}</p><p className="text-xs text-muted">{int(totalMensajes)} mensajes</p></div>
       </div>
 
       {error && <p className="rounded-lg bg-bad-tint px-4 py-3 text-sm text-bad" role="alert">{error}</p>}
 
       <form className="grid gap-3 rounded-xl border border-line bg-white p-5 sm:grid-cols-2 lg:grid-cols-4" onSubmit={submit}>
-        <h3 className="text-lg font-semibold sm:col-span-2 lg:col-span-4">{editId ? `Editar campaña ${editId}` : 'Registrar campaña en Sheets'}</h3>
+        <h3 className="text-lg font-semibold sm:col-span-2 lg:col-span-4">{editId ? `Editar campaña ${editId}` : 'Registrar campaña'}</h3>
         <label className="text-sm">ID (ej. CMP-03)<input className="input mt-1" required maxLength={32} disabled={Boolean(editId)} value={form.campanaId} onChange={(e) => setForm({ ...form, campanaId: e.target.value.toUpperCase() })} /></label>
         <label className="text-sm sm:col-span-2">Nombre de campaña<input className="input mt-1" required maxLength={160} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
         <label className="text-sm">Estado
@@ -116,7 +115,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
         <label className="text-sm">Objetivo<input className="input mt-1" maxLength={300} value={form.objetivo} onChange={(e) => setForm({ ...form, objetivo: e.target.value })} /></label>
         <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
           <button type="submit" className="btn btn-dark" disabled={guardando}>
-            {guardando ? 'Guardando…' : editId ? 'Guardar cambios en Sheets' : 'Agregar campaña a Sheets'}
+            {guardando ? 'Guardando…' : editId ? 'Guardar cambios' : 'Agregar campaña'}
           </button>
           {editId && <button type="button" className="btn btn-line" onClick={() => { setForm({ ...CAMPANA_VACIA }); setEditId('') }}>Cancelar</button>}
         </div>
@@ -137,7 +136,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
                   <td className="p-3 font-mono text-xs">{c.campanaId}</td>
                   <td className="p-3">
                     <span className="font-semibold">{c.nombre}</span>
-                    <span className="block text-xs text-muted">{c.canal} · {c.fechaInicio} → {c.fechaFin}</span>
+                    <span className="block text-xs text-muted">{c.canal} · {c.fechaInicio}–{c.fechaFin}</span>
                   </td>
                   <td className="p-3"><span className={`chip ${c.estado === 'Activa' ? 'chip-ok' : c.estado === 'Pausada' ? 'chip-bad' : 'chip-neutral'}`}>{c.estado}</span></td>
                   <td className="p-3 whitespace-nowrap">{cop(inv)}</td>
@@ -149,7 +148,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
                 </tr>
               )
             })}
-            {!cargando && !campanas.length && <tr><td className="p-5 text-muted" colSpan="9">No hay campañas registradas en la pestaña <code>campanas</code>.</td></tr>}
+            {!cargando && !campanas.length && <tr><td className="p-5 text-muted" colSpan="9">No hay campañas registradas.</td></tr>}
           </tbody>
         </table>
       </div>

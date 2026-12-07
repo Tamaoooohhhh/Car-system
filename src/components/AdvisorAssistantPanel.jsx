@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bot, Send, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { Send, Trash2 } from 'lucide-react'
 import { apiFetch } from '../lib/api.js'
 
 const SUGERENCIAS_ASESOR = [
@@ -40,29 +40,25 @@ export default function AdvisorAssistantPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white p-5">
         <div>
-          <h2 className="flex items-center gap-2 text-2xl"><Sparkles size={22} className="text-teal-ink" /> Copiloto exclusivo de asesores</h2>
+          <h2 className="text-2xl">Copiloto de asesores</h2>
           <p className="mt-1 text-sm text-muted">
-            Consulta en lenguaje natural todas las hojas de Google Sheets (stock, campañas, PQR, clientes, cotizaciones, ventas) y métricas en vivo de D1.
+            Consulta inventario, campañas, PQR, clientes, cotizaciones y ventas.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="chip chip-ok inline-flex items-center gap-1"><ShieldCheck size={14} aria-hidden="true" /> Solo asesores · Solo lectura</span>
-          {mensajes.length > 0 && (
-            <button type="button" className="btn btn-sm btn-line" onClick={() => setMensajes([])}>
-              <Trash2 size={14} aria-hidden="true" /> Limpiar
-            </button>
-          )}
-        </div>
+        {mensajes.length > 0 && (
+          <button type="button" className="btn btn-sm btn-line" onClick={() => setMensajes([])}>
+            <Trash2 size={14} aria-hidden="true" /> Limpiar
+          </button>
+        )}
       </div>
 
-      <div className="flex h-[540px] flex-col overflow-hidden rounded-2xl border border-line bg-white">
+      <div className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-line bg-white">
         <div className="grow space-y-3 overflow-y-auto bg-[#eef2f6] p-5" role="log" aria-live="polite">
           {mensajes.length === 0 && (
             <div className="rounded-xl border border-line bg-white p-5">
-              <p className="flex items-center gap-2 font-semibold text-navy"><Bot size={18} className="text-teal-ink" /> ¿Qué deseas consultar hoy?</p>
-              <p className="mt-1 text-sm text-muted">El copiloto lee en tiempo real todas las pestañas del Sheet y la base operativa, con protección contra prompt injection.</p>
+              <p className="font-semibold text-navy">¿Qué deseas consultar?</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {SUGERENCIAS_ASESOR.map((s) => (
                   <button key={s} type="button" className="chip chip-info cursor-pointer !px-3 !py-1.5 hover:bg-teal-ink hover:text-white" onClick={() => enviar(s)}>
@@ -91,7 +87,8 @@ export default function AdvisorAssistantPanel() {
         <form className="flex items-center gap-2 border-t border-line bg-white p-3" onSubmit={(e) => { e.preventDefault(); enviar() }}>
           <input
             className="input"
-            placeholder="Pregunta por stock, campañas, PQR, ventas, clientes o tiempos de respuesta…"
+            aria-label="Consulta para el copiloto"
+            placeholder="Stock, campañas, PQR, ventas o tiempos de respuesta…"
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             maxLength={1000}
