@@ -1,15 +1,32 @@
-self.addEventListener('push', (event) => {
-  let data = {}
-  try {
-    data = event.data?.json() || {}
-  } catch {
-    data = { body: event.data?.text() || '' }
+self.addEventListener('install', () => {
+  // No esperamos precaché: el sitio ya funciona sin el SW y este solo entrega notificaciones.
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim())
+})
+
+function datosDeNotificacion(event) {
+  if (event.data) {
+    try {
+      const data = event.data.json()
+      if (data && typeof data === 'object') return data
+    } catch {
+      const texto = event.data.text()
+      if (texto) return { body: texto }
+    }
   }
+  return {}
+}
+
+self.addEventListener('push', (event) => {
+  const data = datosDeNotificacion(event)
   event.waitUntil(self.registration.showNotification(data.title || 'CarSystem', {
     body: data.body || 'Tienes una notificación del asistente.',
     icon: '/logo.png',
     badge: '/logo.png',
-    tag: 'carsystem-assistant-reminder',
+    tag: data.tag || 'carsystem-assistant',
     data: { url: data.url || '/' },
   }))
 })

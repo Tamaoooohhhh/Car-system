@@ -33,6 +33,20 @@ function decodeBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0))
 }
 
+const CLAVE_AVISO_PUSH = 'carsystem.assistant.push.aviso.descartado'
+
+function leerAvisoDescartado() {
+  try { return window.localStorage.getItem(CLAVE_AVISO_PUSH) === '1' } catch { return false }
+}
+
+function compararClavesPush(suscripcion, claveEsperada) {
+  const actual = suscripcion?.options?.applicationServerKey
+  if (!actual || !claveEsperada) return false
+  const bytes = actual instanceof ArrayBuffer ? new Uint8Array(actual) : new Uint8Array(actual.buffer ?? actual)
+  if (bytes.length !== claveEsperada.length) return false
+  return bytes.every((byte, index) => byte === claveEsperada[index])
+}
+
 function cargarEstadoChat(key, storage) {
   try {
     const saved = JSON.parse(storage.getItem(key) || 'null')
@@ -82,6 +96,7 @@ export default function AssistantWidget({
   const [calificacion, setCalificacion] = useState(0)
   const [sugerirCierre, setSugerirCierre] = useState(false)
   const [notificacionesActivas, setNotificacionesActivas] = useState(false)
+  const [avisoDescartado, setAvisoDescartado] = useState(leerAvisoDescartado)
   const [errorNotificaciones, setErrorNotificaciones] = useState('')
   const fin = useRef(null)
   const preparacionPush = useRef(null)
@@ -164,9 +179,8 @@ export default function AssistantWidget({
 
   useEffect(() => {
     if ('Notification' in window && 'serviceWorker' in navigator && Notification.permission === 'granted') {
-      navigator.serviceWorker.getRegistration('/service-worker.js')
-        .then((registration) => registration?.pushManager?.getSubscription())
-        .then((subscription) => setNotificacionesActivas(Boolean(subscription)))
+      prepararPush()
+        .then((setup) => setNotificacionesActivas(Boolean(setup.subscription)))
         .catch((error) => console.error('[assistant] No se pudo consultar la suscripción de notificaciones.', error))
     }
     const abrirAsistente = () => setAbierto(true)
@@ -200,11 +214,11 @@ export default function AssistantWidget({
     if (!preparacionPush.current) {
       preparacionPush.current = (async () => {
         const [registration, keyResponse] = await Promise.all([
-          navigator.serviceWorker.register('/service-worker.js')
-            .then(() => navigator.serviceWorker.ready)
+          navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
             .catch((error) => {
               throw new Error(`No se pudo registrar el Service Worker: ${error.message || error}`)
-            }),
+            })
+            .then((registration) => navigator.serviceWorker.ready),
           apiFetch('/api/chats/push-key').catch((error) => {
             throw new Error(`No se pudo conectar con el API para obtener la clave Push: ${error.message || error}`)
           }),
@@ -215,11 +229,14 @@ export default function AssistantWidget({
             ? 'Las notificaciones todavía no están configuradas en el servidor.'
             : 'No se pudo preparar la notificación del navegador.')
         }
-        return {
-          registration,
-          applicationServerKey: decodeBase64Url(keyData.publicKey),
-          subscription: await registration.pushManager.getSubscription(),
+        const applicationServerKey = decodeBase64Url(keyData.publicKey)
+        let subscription = await registration.pushManager.getSubscription({ scope: '/' }).catch(() => registration.pushManager.getSubscription())
+        if (subscription && !compararClavesPush(subscription, applicationServerKey)) {
+          // Suscripción vieja con otra clave VAPID: los avisos llegarían rechazados.
+          await subscription.unsubscribe().catch(() => {})
+          subscription = null
         }
+        return { registration, applicationServerKey, subscription }
       })()
     }
     try {
@@ -239,7 +256,19 @@ export default function AssistantWidget({
           applicationServerKey: setup.applicationServerKey,
         })
       } catch (error) {
-        throw new Error(`El proveedor Push del navegador rechazó la suscripción (${error.name || 'Error'}).`)
+        // Chrome rechaza con AbortError si quedó una suscripción incoherente: se descarta y se reintenta una vez.
+        try {
+          const vieja = await setup.registration.pushManager.getSubscription()
+          if (vieja) await vieja.unsubscribe()
+        } catch { /* se ignora: el reintento se hace sin suscripción previa */ }
+        try {
+          setup.subscription = await setup.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: setup.applicationServerKey,
+          })
+        } catch (retryError) {
+          throw new Error(`El proveedor Push del navegador rechazó la suscripción (${retryError.name || 'Error'}).`)
+        }
       }
     }
     return setup.subscription
@@ -280,7 +309,7 @@ export default function AssistantWidget({
           : 'No se concedió permiso para mostrar notificaciones.')
         return
       }
-      const subscription = await obtenerSuscripcionPush()
+      let subscription = await obtenerSuscripcionPush()
       let conversacion = chat
       if (!conversacion.id) {
         let response
@@ -293,7 +322,19 @@ export default function AssistantWidget({
         conversacion = { ...conversacion, ...await response.json(), mensajes: conversacion.mensajes }
         setChat(conversacion)
       }
-      await asociarSuscripcionPush(conversacion, subscription)
+      try {
+        await asociarSuscripcionPush(conversacion, subscription)
+      } catch (error) {
+        if (error.message?.includes('suscripcion_invalida')) {
+          // Suscripción con otra clave VAPID o corrupta: se renueva y se reintenta una vez.
+          await subscription.unsubscribe().catch(() => {})
+          preparacionPush.current = null
+          subscription = await obtenerSuscripcionPush()
+          await asociarSuscripcionPush(conversacion, subscription)
+        } else {
+          throw error
+        }
+      }
       setNotificacionesActivas(true)
     } catch (error) {
       console.error('[assistant] No se pudieron activar las notificaciones.', error)
@@ -477,11 +518,20 @@ export default function AssistantWidget({
             </button>
           </header>
 
-          {!verHistorial && 'Notification' in window && <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
-            <p className="text-xs text-muted">Recibe avisos del asistente aún cuando salgas de la página</p>
-            <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={notificacionesActivas ? desactivarNotificaciones : activarNotificaciones}>
-              {notificacionesActivas ? 'Avisos activos' : 'Activar avisos'}
-            </button>
+          {!verHistorial && !notificacionesActivas && 'Notification' in window && !avisoDescartado && (
+            <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
+              <p className="text-xs text-muted">Recibe avisos del asistente aún cuando salgas de la página</p>
+              <div className="flex shrink-0 items-center gap-1">
+                <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={activarNotificaciones}>Activar avisos</button>
+                <button type="button" className="rounded p-1 text-muted hover:bg-slate-100" onClick={() => { setAvisoDescartado(true); try { window.localStorage.setItem(CLAVE_AVISO_PUSH, '1') } catch { /* almacenamiento no disponible */ } }} aria-label="No mostrar esta sugerencia de nuevo">
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+          {!verHistorial && notificacionesActivas && 'Notification' in window && <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
+            <p className="text-xs text-muted">Avisos activos en este navegador</p>
+            <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={desactivarNotificaciones}>Desactivar</button>
           </div>}
           {errorNotificaciones && !verHistorial && <p className="border-b border-line bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">{errorNotificaciones}</p>}
 
