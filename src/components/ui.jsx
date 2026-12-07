@@ -43,22 +43,6 @@ export function urlsImagenes(p) {
   return raw.split(/[\|\n]+/).map(normalizarUrlImagen).filter(Boolean)
 }
 
-function ImagenConRespaldo({ src, alt, className = '', alFallar }) {
-  const [fallo, setFallo] = useState(false)
-  useEffect(() => { setFallo(false) }, [src])
-  if (!src || fallo) return null
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      className={className}
-      onError={() => { setFallo(true); alFallar?.() }}
-    />
-  )
-}
-
 export function ImagenProducto({ p, className = '', iconSize = 32 }) {
   const urls = urlsImagenes(p)
   const [fallidas, setFallidas] = useState([])
@@ -89,10 +73,10 @@ export function ImagenProducto({ p, className = '', iconSize = 32 }) {
               key={url}
               src={url}
               alt={index === activa ? p.producto : ''}
-              loading={index === 0 ? 'lazy' : 'eager'}
+              loading="eager"
               decoding="async"
               aria-hidden={index !== activa}
-              className={`absolute inset-0 size-full object-cover transition-opacity duration-700 ease-in-out ${index === activa ? 'opacity-100' : 'opacity-0'}`}
+              className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ease-in-out ${index === activa ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none'}`}
               onError={() => setFallidas((prev) => (prev.includes(url) ? prev : [...prev, url]))}
             />
           ))
@@ -108,41 +92,57 @@ export function ImagenProducto({ p, className = '', iconSize = 32 }) {
 
 export function GaleriaProducto({ p }) {
   const urls = urlsImagenes(p)
+  const [fallidas, setFallidas] = useState([])
+  const visibles = urls.filter((url) => !fallidas.includes(url))
   const [activa, setActiva] = useState(0)
-  const actual = urls[activa] || urls[0] || null
+
+  useEffect(() => {
+    setFallidas([])
+    setActiva(0)
+  }, [p?.sku, p?.imagenUrl, p?.imageUrl, p?.image_url])
+
+  const indiceActivo = visibles.length ? activa % visibles.length : 0
+
   return (
     <div>
       <div className="relative w-full overflow-hidden rounded-xl border border-line bg-teal-tint">
-        <div className="aspect-video w-full">
-          <ImagenConRespaldo
-            src={actual}
-            alt={`${p.producto} — vista ${activa + 1}`}
-            className="size-full object-cover"
-          />
+        <div className="aspect-video relative w-full">
+          {visibles.length > 0 ? (
+            visibles.map((url, index) => (
+              <img
+                key={url}
+                src={url}
+                alt={index === indiceActivo ? `${p.producto} — vista ${index + 1}` : ''}
+                loading="eager"
+                decoding="async"
+                aria-hidden={index !== indiceActivo}
+                className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ease-in-out ${index === indiceActivo ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none'}`}
+                onError={() => setFallidas((prev) => (prev.includes(url) ? prev : [...prev, url]))}
+              />
+            ))
+          ) : (
+            <div className="grid size-full place-items-center text-teal-ink">
+              <IconoCategoria categoria={p.categoria} size={64} />
+            </div>
+          )}
         </div>
-        {!actual && (
-          <div className="absolute inset-0 grid place-items-center text-teal-ink">
-            <IconoCategoria categoria={p.categoria} size={64} />
-          </div>
-        )}
       </div>
-      {urls.length > 1 && (
+      {visibles.length > 1 && (
         <div className="mt-3 flex gap-2" role="group" aria-label="Vistas del producto">
-          {urls.map((url, index) => (
+          {visibles.map((url, index) => (
             <button
               key={url}
               type="button"
               onClick={() => setActiva(index)}
-              aria-pressed={index === activa}
+              aria-pressed={index === indiceActivo}
               aria-label={`Vista ${index + 1}`}
-              className={`w-20 overflow-hidden rounded-md border transition ${index === activa ? 'border-teal-ink ring-2 ring-teal-ink/25' : 'border-line opacity-70 hover:opacity-100'}`}
+              className={`w-20 overflow-hidden rounded-md border transition ${index === indiceActivo ? 'border-teal-ink ring-2 ring-teal-ink/25' : 'border-line opacity-70 hover:opacity-100'}`}
             >
               <div className="aspect-video w-full">
-                <ImagenConRespaldo src={url} alt="" className="size-full object-cover" />
+                <img src={url} alt="" loading="eager" decoding="async" className="size-full object-cover" />
               </div>
             </button>
-          ))
-          }
+          ))}
         </div>
       )}
     </div>
