@@ -1,46 +1,43 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, ClipboardCheck, ClipboardList, UserRoundCheck } from 'lucide-react'
-import { categorias, productos, porSku } from '../lib/catalog'
+import { useCatalog } from '../lib/catalog-store.jsx'
 import { empresa } from '../config/empresa'
 import { BloquePieza, IconoCategoria } from '../components/ui.jsx'
 
-const EJEMPLO = ['FR-101', 'FR-102', 'EL-401'].map(porSku)
-
-function ListaEjemplo() {
+function ListaEjemplo({ productos }) {
   return (
-    <div className="bg-white border border-line rounded-xl shadow-[0_18px_40px_-24px_rgba(7,50,90,0.45)] enter-late" role="img" aria-label="Ejemplo de una lista de cotización con tres referencias del catálogo">
+    <div className="bg-white border border-line rounded-xl shadow-[0_18px_40px_-24px_rgba(7,50,90,0.45)] enter-late" aria-label="Productos destacados del catálogo">
       <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-        <span className="font-display font-bold text-lg">Tu lista de cotización</span>
-        <span className="chip chip-info">3 referencias</span>
+        <span className="font-display font-bold text-lg">Del catálogo</span>
+        <span className="chip chip-info">{productos.length} referencias</span>
       </div>
       <ul>
-        {EJEMPLO.map((p) => (
+        {productos.map((p) => (
           <li key={p.sku} className="flex items-center gap-4 px-5 py-4 border-b border-line last:border-0">
             <span className="grid place-items-center size-10 rounded-md bg-teal-tint text-teal-ink shrink-0"><IconoCategoria categoria={p.categoria} size={20} /></span>
             <div className="min-w-0 grow">
               <p className="font-semibold leading-tight truncate">{p.producto}</p>
               <p className="text-xs text-muted mono mt-0.5">{p.sku} · {p.referencia}</p>
             </div>
-            <span className="chip chip-info shrink-0">En inventario</span>
+            <span className="chip chip-neutral shrink-0">Consultar</span>
           </li>
         ))}
       </ul>
-      <div className="px-5 py-4 bg-paper rounded-b-xl grid gap-1 text-sm">
-        <div className="flex justify-between"><span className="text-muted">Precio</span><span className="font-medium">En la cotización</span></div>
-        <div className="flex justify-between"><span className="text-muted">Disponibilidad</span><span className="font-medium">En inventario</span></div>
-        <div className="flex justify-between"><span className="text-muted">Plazo de entrega</span><span className="font-medium">En la cotización</span></div>
-      </div>
+      {!productos.length && <p className="p-5 text-sm text-muted">Consultando Google Sheets…</p>}
+      <div className="px-5 py-4 bg-paper rounded-b-xl text-sm text-muted">Precio final, disponibilidad y entrega se confirman con un asesor.</div>
     </div>
   )
 }
 
 const PASOS = [
   { Icon: ClipboardList, t: 'Arma tu lista', d: 'Elige las referencias del catálogo o cuéntanos qué necesitas. Si no conoces la referencia, dinos el vehículo.' },
-  { Icon: UserRoundCheck, t: 'Un asesor te acompaña', d: 'La disponibilidad ya está registrada en el inventario. Si necesitas profundizar en un caso muy específico, un asesor puede ayudarte; para el resto, el chatbot te orienta sobre repuestos, compatibilidad y cotizaciones.' },
+  { Icon: UserRoundCheck, t: 'Un asesor la revisa', d: 'Validamos la compatibilidad con tu vehículo y consultamos disponibilidad, también de piezas bajo pedido.' },
   { Icon: ClipboardCheck, t: 'Recibes la cotización', d: 'Recibes el precio y el plazo de entrega por WhatsApp, teléfono o en el mostrador. La disponibilidad está en el inventario.' },
 ]
 
 export default function Inicio() {
+  const { productos, categorias, loading, error } = useCatalog()
+  const destacados = productos.slice(0, 3)
   return (
     <>
       <section className="border-b border-line">
@@ -57,7 +54,7 @@ export default function Inicio() {
               <Link to="/pieza-especifica" className="btn btn-line">Pedir una pieza específica</Link>
             </div>
           </div>
-          <ListaEjemplo />
+          <ListaEjemplo productos={destacados} />
         </div>
       </section>
 
@@ -78,8 +75,10 @@ export default function Inicio() {
       <section className="bg-paper border-y border-line" aria-labelledby="cat-h">
         <div className="wrap py-20 grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
-            <h2 id="cat-h" className="text-3xl md:text-4xl">Seis líneas de repuestos</h2>
-            <p className="mt-4 text-muted max-w-[44ch]">{productos.length} referencias de marcas como Frenotec, Motrix, Voltara y Termocar, con marca, referencia del fabricante y compatibilidad en cada ficha.</p>
+            <h2 id="cat-h" className="text-3xl md:text-4xl">Líneas de repuestos</h2>
+            <p className="mt-4 text-muted max-w-[44ch]">
+              {loading ? 'Consultando el catálogo en Google Sheets…' : error ? 'El catálogo no está disponible en este momento.' : `${productos.length} referencias activas, con información tomada directamente de Google Sheets.`}
+            </p>
             <Link to="/catalogo" className="btn btn-dark mt-6">Ver todas las referencias</Link>
           </div>
           <ul className="border-t border-navy">
@@ -110,7 +109,7 @@ export default function Inicio() {
         <div>
           <h3 className="text-2xl md:text-3xl">Si eres propietario de un vehículo</h3>
           <p className="mt-3 text-muted max-w-[52ch]">No necesitas saber la referencia. Dinos marca, línea y año, o la placa, y un asesor identifica la pieza correcta. También puedes enviar una foto de la pieza por WhatsApp.</p>
-          <Link to="/catalogo" className="link inline-block mt-4">Buscar por vehículo</Link>
+          <Link to="/catalogo" className="link inline-block mt-4">Buscar por compatibilidad registrada</Link>
         </div>
       </section>
 

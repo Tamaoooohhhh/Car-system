@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, LogOut, MessageSquare, Send } from 'lucide-react'
+import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send } from 'lucide-react'
 import { cop } from '../lib/format.js'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 
@@ -15,11 +15,55 @@ function fecha(value) {
   return value ? new Date(value).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '—'
 }
 
+function fechaMensaje(value) {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function claveDia(date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+function etiquetaDia(date) {
+  const hoy = new Date()
+  const diasDesdeHoy = Math.round(
+    (Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) -
+      Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) /
+      86400000,
+  )
+
+  if (diasDesdeHoy === 0) return 'Hoy'
+  if (diasDesdeHoy === 1) return 'Ayer'
+
+  const opciones = diasDesdeHoy > 1 && diasDesdeHoy < 7
+    ? { weekday: 'long' }
+    : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
+  const etiqueta = new Intl.DateTimeFormat('es-CO', opciones).format(date)
+  return etiqueta.charAt(0).toLocaleUpperCase('es-CO') + etiqueta.slice(1)
+}
+
+function horaMensaje(date) {
+  return date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
+}
+
 const estadoChat = {
   open: 'Con asistente',
   waiting_advisor: 'Requiere asesor',
   assigned: 'En atención',
   closed: 'Finalizado',
+}
+const PRODUCTO_VACIO = {
+  sku: '',
+  producto: '',
+  categoria: '',
+  precioCop: '',
+  marca: '',
+  referencia: '',
+  compatibilidad: '',
+  especificacion: '',
+  garantiaMeses: '',
+  proveedor: '',
 }
 
 export default function DashboardAsesores() {
@@ -39,6 +83,12 @@ export default function DashboardAsesores() {
   const [guardando, setGuardando] = useState(false)
   const [autenticando, setAutenticando] = useState(true)
   const [autenticado, setAutenticado] = useState(false)
+  const [productos, setProductos] = useState([])
+  const [productoForm, setProductoForm] = useState(PRODUCTO_VACIO)
+  const [productoEditSku, setProductoEditSku] = useState('')
+  const [cargandoProductos, setCargandoProductos] = useState(false)
+  const [recordatoriosActivos, setRecordatoriosActivos] = useState(false)
+  const [errorRecordatorios, setErrorRecordatorios] = useState('')
 
   useEffect(() => {
     let active = true
@@ -53,7 +103,7 @@ export default function DashboardAsesores() {
     }).catch((e) => {
       if (active) {
         setError(e.message)
-        setAutenticando(false)
+        navigate('/ingresar?error=sesion', { replace: true })
       }
     })
     return () => { active = false }
@@ -61,12 +111,13 @@ export default function DashboardAsesores() {
 
   const cargar = useCallback(async () => {
     try {
-      const [summary, orderData, quoteData, expenseData, chatData] = await Promise.all([
+      const [summary, orderData, quoteData, expenseData, chatData, reminderData] = await Promise.all([
         api('/api/dashboard/resumen'),
         api('/api/dashboard/pedidos'),
         api('/api/dashboard/cotizaciones'),
         api('/api/dashboard/gastos'),
         api('/api/dashboard/chats'),
+        api('/api/dashboard/recordatorios'),
       ])
       setResumen(summary)
       setPedidos(orderData.pedidos)
@@ -74,6 +125,7 @@ export default function DashboardAsesores() {
       setGastos(expenseData.gastos)
       setCategorias(expenseData.categorias)
       setChats(chatData.chats)
+      setRecordatoriosActivos(reminderData.enabled)
       setError('')
     } catch (e) {
       setError(e.message)
@@ -100,12 +152,29 @@ export default function DashboardAsesores() {
     }
   }, [chatId])
 
+  const cargarProductos = useCallback(async () => {
+    setCargandoProductos(true)
+    try {
+      const data = await api('/api/dashboard/productos')
+      setProductos(data.productos)
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setCargandoProductos(false)
+    }
+  }, [])
+
   useEffect(() => {
     cargarMensajes()
     if (!chatId) return undefined
     const timer = window.setInterval(cargarMensajes, 3000)
     return () => window.clearInterval(timer)
   }, [cargarMensajes, chatId])
+
+  useEffect(() => {
+    if (autenticado && seccion === 'productos') cargarProductos()
+  }, [autenticado, seccion, cargarProductos])
 
   async function salir() {
     try {
@@ -148,6 +217,66 @@ export default function DashboardAsesores() {
     }
   }
 
+  async function guardarProducto(event) {
+    event.preventDefault()
+    setGuardando(true)
+    setError('')
+    const body = {
+      ...productoForm,
+      precioCop: Number(productoForm.precioCop),
+      garantiaMeses: Number(productoForm.garantiaMeses),
+    }
+    try {
+      const path = productoEditSku
+        ? `/api/dashboard/productos/${encodeURIComponent(productoEditSku)}`
+        : '/api/dashboard/productos'
+      await api(path, {
+        method: productoEditSku ? 'PUT' : 'POST',
+        body: JSON.stringify(body),
+      })
+      setProductoForm({ ...PRODUCTO_VACIO })
+      setProductoEditSku('')
+      await cargarProductos()
+    } catch (e) {
+      const messages = {
+        sku_duplicado: 'Ese SKU ya existe en la pestaña productos.',
+        producto_invalido: 'Revisa los campos obligatorios y los valores numéricos.',
+        producto_no_encontrado: 'No encontramos ese producto en Google Sheets.',
+        google_sheets_no_configurado: 'Google Sheets no está configurado en este entorno.',
+        catalogo_no_disponible: 'No se pudo leer productos desde Google Sheets.',
+        producto_no_guardado: 'Google Sheets rechazó el cambio; no se modificó el catálogo de la tienda.',
+      }
+      setError(messages[e.message] || e.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  function editarProducto(producto) {
+    setProductoEditSku(producto.sku)
+    setProductoForm({
+      ...producto,
+      precioCop: String(producto.precioCop ?? ''),
+      garantiaMeses: String(producto.garantiaMeses ?? ''),
+    })
+  }
+
+  async function cambiarRecordatoriosActivos(enabled) {
+    setGuardando(true)
+    setErrorRecordatorios('')
+    try {
+      const data = await api('/api/dashboard/recordatorios', {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+      })
+      setRecordatoriosActivos(data.enabled)
+    } catch (e) {
+      setErrorRecordatorios(e.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
   const chatSeleccionado = chats.find((chat) => chat.id === chatId)
   const chatsPendientes = chats.filter((chat) => chat.status === 'waiting_advisor').length
   const cotizacionesPendientes = cotizaciones.filter((request) => request.status === 'received' || request.status === 'in_review').length
@@ -155,7 +284,9 @@ export default function DashboardAsesores() {
     ['resumen', 'Resumen'],
     ['pedidos', 'Ventas y pedidos'],
     ['cotizaciones', 'Cotizaciones'],
+    ['recordatorios', 'Recordatorios'],
     ['gastos', 'Gastos'],
+    ['productos', 'Productos'],
     ['chats', 'Chats'],
   ]
 
@@ -224,9 +355,9 @@ export default function DashboardAsesores() {
           {seccion === 'cotizaciones' && (
             <>
               <h2 className="text-2xl">Solicitudes de cotización</h2>
-              <p className="mt-1 text-sm text-muted">Aquí aparecen las solicitudes que el cliente revisó y envió desde el formulario, incluidas las preparadas con el asistente.</p>
+              <p className="mt-1 text-sm text-muted">Aquí aparecen las solicitudes enviadas desde el formulario, incluidas las preparadas con el asistente.</p>
               <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
-                <table className="w-full min-w-[980px] text-left text-sm">
+                <table className="w-full min-w-[1050px] text-left text-sm">
                   <thead className="bg-paper">
                     <tr>{['Cliente y contacto', 'Vehículo', 'Solicitud', 'Origen', 'Fecha', 'Estado'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
                   </thead>
@@ -269,6 +400,20 @@ export default function DashboardAsesores() {
               </div>
             </>
           )}
+          {seccion === 'recordatorios' && (
+            <>
+              <h2 className="text-2xl">Recordatorios del asistente</h2>
+              <p className="mt-1 max-w-3xl text-sm text-muted">Cuando estén activos, el navegador avisará a los clientes que activaron las notificaciones si su conversación sigue inactiva 24 horas desde el último mensaje. El aviso abre nuevamente el chat del asistente.</p>
+              <div className="mt-5 flex flex-wrap items-center gap-4 rounded-xl border border-line bg-white p-5">
+                <span className={recordatoriosActivos ? 'chip chip-ok' : 'chip chip-neutral'}>{recordatoriosActivos ? 'Activos' : 'Pausados'}</span>
+                <button type="button" className={recordatoriosActivos ? 'btn btn-line' : 'btn btn-dark'} disabled={guardando} onClick={() => cambiarRecordatoriosActivos(!recordatoriosActivos)}>
+                  {recordatoriosActivos ? 'Desactivar recordatorios' : 'Activar recordatorios'}
+                </button>
+                <p className="basis-full text-xs text-muted">El cliente activa los avisos desde el chat y autoriza su recepción en la ventana nativa del navegador. No se envían mensajes por WhatsApp.</p>
+              </div>
+              {errorRecordatorios && <p className="mt-3 text-sm text-bad" role="alert">{errorRecordatorios}</p>}
+            </>
+          )}
           {seccion === 'gastos' && (
             <>
               <h2 className="text-2xl">Gastos</h2>
@@ -284,6 +429,79 @@ export default function DashboardAsesores() {
                   <tbody>{gastos.map((item) => <tr key={item.id} className="border-t border-line"><td className="p-3">{item.spent_on}</td><td className="p-3">{item.category}</td><td className="p-3">{item.description}</td><td className="p-3">{cop(item.amount_cop)}</td></tr>)}
                     {!gastos.length && <tr><td className="p-5 text-muted" colSpan="4">No hay gastos registrados.</td></tr>}</tbody>
                 </table>
+              </div>
+            </>
+          )}
+          {seccion === 'productos' && (
+            <>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="mr-auto">
+                  <h2 className="text-2xl">Productos de Google Sheets</h2>
+                  <p className="mt-1 text-sm text-muted">La tienda y el asistente consultan directamente la pestaña <code>productos</code>. Los cambios se guardan allí, no en una copia local.</p>
+                </div>
+                <button type="button" className="btn btn-sm btn-line" onClick={cargarProductos} disabled={cargandoProductos}>
+                  <RefreshCw size={15} aria-hidden="true" /> Actualizar
+                </button>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => { setProductoForm({ ...PRODUCTO_VACIO }); setProductoEditSku('') }}>
+                  <PackagePlus size={15} aria-hidden="true" /> Nuevo producto
+                </button>
+              </div>
+              <form className="mt-5 grid gap-4 rounded-xl border border-line bg-white p-5 md:grid-cols-2" onSubmit={guardarProducto}>
+                <h3 className="text-lg font-semibold md:col-span-2">{productoEditSku ? `Editar ${productoEditSku}` : 'Agregar producto'}</h3>
+                <label className="text-sm">SKU
+                  <input className="input mt-1" required maxLength={64} pattern="[A-Za-z0-9._-]+" value={productoForm.sku} disabled={Boolean(productoEditSku)} onChange={(event) => setProductoForm({ ...productoForm, sku: event.target.value.toUpperCase() })} />
+                </label>
+                <label className="text-sm">Nombre del producto
+                  <input className="input mt-1" required maxLength={160} value={productoForm.producto} onChange={(event) => setProductoForm({ ...productoForm, producto: event.target.value })} />
+                </label>
+                <label className="text-sm">Categoría
+                  <input className="input mt-1" required maxLength={80} value={productoForm.categoria} onChange={(event) => setProductoForm({ ...productoForm, categoria: event.target.value })} />
+                </label>
+                <label className="text-sm">Precio de lista (COP)
+                  <input className="input mt-1" type="number" min="1" step="1" required value={productoForm.precioCop} onChange={(event) => setProductoForm({ ...productoForm, precioCop: event.target.value })} />
+                </label>
+                <label className="text-sm">Marca del repuesto
+                  <input className="input mt-1" required maxLength={80} value={productoForm.marca} onChange={(event) => setProductoForm({ ...productoForm, marca: event.target.value })} />
+                </label>
+                <label className="text-sm">Referencia del fabricante
+                  <input className="input mt-1" required maxLength={100} value={productoForm.referencia} onChange={(event) => setProductoForm({ ...productoForm, referencia: event.target.value })} />
+                </label>
+                <label className="text-sm">Proveedor (solo visible en este dashboard)
+                  <input className="input mt-1" maxLength={120} value={productoForm.proveedor} onChange={(event) => setProductoForm({ ...productoForm, proveedor: event.target.value })} />
+                </label>
+                <label className="text-sm">Garantía (meses)
+                  <input className="input mt-1" type="number" min="0" max="120" step="1" required value={productoForm.garantiaMeses} onChange={(event) => setProductoForm({ ...productoForm, garantiaMeses: event.target.value })} />
+                </label>
+                <label className="text-sm md:col-span-2">Compatibilidad
+                  <textarea className="input mt-1" required maxLength={500} rows={2} placeholder="Marca, líneas y años exactamente confirmados" value={productoForm.compatibilidad} onChange={(event) => setProductoForm({ ...productoForm, compatibilidad: event.target.value })} />
+                </label>
+                <label className="text-sm md:col-span-2">Especificación
+                  <textarea className="input mt-1" required maxLength={500} rows={2} value={productoForm.especificacion} onChange={(event) => setProductoForm({ ...productoForm, especificacion: event.target.value })} />
+                </label>
+                <p className="text-xs text-muted md:col-span-2">Se conservan los encabezados actuales de la hoja. Precio y garantía deben ser números; proveedor no se publica al cliente.</p>
+                <div className="flex gap-2 md:col-span-2">
+                  <button type="submit" className="btn btn-dark" disabled={guardando}>
+                    {guardando ? 'Guardando…' : productoEditSku ? 'Guardar cambios en Sheets' : 'Agregar a Sheets'}
+                  </button>
+                  {productoEditSku && <button type="button" className="btn btn-line" onClick={() => { setProductoForm({ ...PRODUCTO_VACIO }); setProductoEditSku('') }}>Cancelar</button>}
+                </div>
+              </form>
+              <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
+                <table className="w-full min-w-[980px] text-left text-sm">
+                  <thead className="bg-paper"><tr>{['SKU', 'Producto', 'Precio COP', 'Compatibilidad', 'Proveedor', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
+                  <tbody>
+                    {productos.map((product) => <tr key={product.sku} className="border-t border-line align-top">
+                      <td className="p-3 font-mono text-xs">{product.sku}</td>
+                      <td className="p-3"><span className="font-semibold">{product.producto}</span><span className="block text-xs text-muted">{product.marca} · {product.referencia} · {product.categoria}</span></td>
+                      <td className="p-3 whitespace-nowrap">{product.precioCop === null ? 'Sin precio' : cop(product.precioCop)}</td>
+                      <td className="p-3 max-w-xs">{product.compatibilidad}</td>
+                      <td className="p-3">{product.proveedor || '—'}</td>
+                      <td className="p-3"><button type="button" className="btn btn-sm btn-line" onClick={() => editarProducto(product)}><Pencil size={14} aria-hidden="true" /> Editar</button></td>
+                    </tr>)}
+                    {!cargandoProductos && !productos.length && <tr><td className="p-5 text-muted" colSpan="6">No hay productos para mostrar; verifica el acceso a la hoja.</td></tr>}
+                  </tbody>
+                </table>
+                {cargandoProductos && <p className="p-5 text-sm text-muted" role="status">Leyendo productos de Google Sheets…</p>}
               </div>
             </>
           )}
@@ -310,9 +528,27 @@ export default function DashboardAsesores() {
                       {chatSeleccionado.status === 'closed' && <button className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('reopen')}>Reactivar bot</button>}
                     </div>
                     <div className="grow space-y-3 overflow-y-auto bg-[#e8edf1] p-4" aria-live="polite">
-                      {mensajes.map((message) => <div key={message.id} className={`flex ${message.role === 'customer' ? 'justify-end' : ''}`}>
-                        <p className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${message.role === 'customer' ? 'bg-[#cdeaf2]' : 'bg-white'}`}><span className="mb-1 block text-[10px] font-semibold uppercase text-muted">{message.role === 'customer' ? 'Cliente' : message.role === 'advisor' ? 'Asesor' : 'Asistente'}</span>{message.content}</p>
-                      </div>)}
+                      {mensajes.map((message, index) => {
+                        const date = fechaMensaje(message.created_at)
+                        const dia = date ? claveDia(date) : null
+                        const diaAnterior = fechaMensaje(mensajes[index - 1]?.created_at)
+                        const muestraSeparador = date && (!diaAnterior || dia !== claveDia(diaAnterior))
+                        const esRespuestaInterna = message.role === 'advisor' || message.role === 'assistant'
+                        const remitente = message.role === 'customer' ? 'Cliente' : message.role === 'advisor' ? 'Asesor' : 'Asistente'
+
+                        return (
+                          <div key={message.id}>
+                            {muestraSeparador && <div className="my-4 flex justify-center"><span className="rounded-full bg-white/80 px-3 py-1 text-xs font-medium text-muted shadow-sm">{etiquetaDia(date)}</span></div>}
+                            <div className={`flex ${esRespuestaInterna ? 'justify-end' : 'justify-start'}`}>
+                              <div className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${esRespuestaInterna ? 'bg-[#2563eb] text-white' : 'bg-white text-ink'}`}>
+                                <span className={`mb-1 block text-[10px] font-semibold uppercase ${esRespuestaInterna ? 'text-white/75' : 'text-muted'}`}>{remitente}</span>
+                                {message.content}
+                                {date && <span className={`mt-1 block text-right text-[10px] ${esRespuestaInterna ? 'text-white/75' : 'text-muted'}`}>{horaMensaje(date)}</span>}
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
                     {chatSeleccionado.status !== 'closed' && <form className="flex gap-2 border-t border-line p-3" onSubmit={(event) => { event.preventDefault(); accionChat('reply', { texto: respuesta }) }}>
                       <input className="input" value={respuesta} onChange={(event) => setRespuesta(event.target.value)} placeholder="Escribe una respuesta…" maxLength={2000} required disabled={chatSeleccionado.status !== 'assigned'} />

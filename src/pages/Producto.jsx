@@ -1,12 +1,19 @@
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, Info } from 'lucide-react'
-import { porSku, productos } from '../lib/catalog'
+import { useCatalog } from '../lib/catalog-store.jsx'
+import { cop } from '../lib/format.js'
 import { BotonAgregar, IconoCategoria, TarjetaProducto } from '../components/ui.jsx'
 import { NoEncontrada } from './Info.jsx'
 
 export default function Producto() {
   const { sku } = useParams()
+  const { productos, loading, error, recargar, porSku } = useCatalog()
   const p = porSku(sku)
+  if (loading) return <main className="wrap py-12" role="status">Consultando Google Sheets…</main>
+  if (error) return <main className="wrap py-12" role="alert">
+    <p>{error} No se mostrarán datos locales desactualizados.</p>
+    <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>
+  </main>
   if (!p) return <NoEncontrada />
   const relacionados = productos.filter((x) => x.categoria === p.categoria && x.sku !== p.sku).slice(0, 3)
 
@@ -15,9 +22,10 @@ export default function Producto() {
     ['Marca', p.marca],
     ['Referencia del fabricante', <span className="mono">{p.referencia}</span>],
     ['Categoría', p.categoria],
+    ['Precio de lista', p.precioCop === null ? 'No indicado en la hoja' : cop(p.precioCop)],
     ['Especificación', p.especificacion],
     ['Compatibilidad', p.compatibilidad],
-    ['Garantía', `${p.garantiaMeses} meses`],
+    ['Garantía', p.garantiaMeses === null ? 'No indicada en la hoja' : `${p.garantiaMeses} meses`],
   ]
 
   return (
@@ -31,7 +39,7 @@ export default function Producto() {
           </div>
           <h1 className="mt-5 text-4xl md:text-5xl">{p.producto}</h1>
           <p className="mt-2 text-lg text-muted">{p.marca} · <span className="mono">{p.referencia}</span></p>
-          <p className="mt-4 max-w-[65ch] text-muted">{p.descripcion || p.especificacion}</p>
+          <p className="mt-4 max-w-[65ch] text-muted">{p.especificacion}</p>
 
           <dl className="mt-8 border-t border-navy">
             {filas.map(([k, v]) => (
@@ -48,7 +56,7 @@ export default function Producto() {
 
         <aside className="lg:sticky lg:top-24 self-start bg-paper border border-line rounded-xl p-6 grid gap-4" aria-label="Solicitar cotización">
           <h2 className="text-xl">Solicita tu cotización</h2>
-          <p className="text-sm text-muted flex gap-2"><Info size={18} className="shrink-0 mt-0.5" aria-hidden="true" /> Precio, disponibilidad y plazo de entrega se confirman en la cotización.</p>
+          <p className="text-sm text-muted flex gap-2"><Info size={18} className="shrink-0 mt-0.5" aria-hidden="true" /> El precio mostrado proviene de Google Sheets. La disponibilidad y el plazo se confirman en la cotización.</p>
           <BotonAgregar sku={p.sku} />
           <Link to="/cotizacion" className="btn btn-line">Ver mi carrito</Link>
         </aside>

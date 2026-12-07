@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '../lib/api.js'
+import { isValidPassword } from '../lib/auth-security.js'
 
 const API_ERRORS = {
   datos_invalidos: 'Revisa el nombre, el teléfono y los datos del taller.',
   sesion_no_valida: 'Tu sesión venció. Ingresa de nuevo para continuar.',
   cuenta_no_encontrada: 'No encontramos los datos de esta cuenta.',
   credenciales_invalidas: 'La contraseña actual no es correcta.',
+  clave_insegura: 'La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.',
   correo_ya_registrado: 'Ese correo ya está asociado a otra cuenta.',
   perfil_no_actualizado: 'No se pudieron guardar los cambios. Inténtalo de nuevo.',
   clave_no_actualizada: 'No se pudo actualizar la contraseña. Inténtalo de nuevo.',
@@ -97,6 +99,11 @@ export default function Perfil() {
     setPasswordSuccess('')
     const form = event.currentTarget
     const body = Object.fromEntries(new FormData(form))
+    if (!isValidPassword(body.claveNueva)) {
+      setPasswordError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.')
+      setSavingPassword(false)
+      return
+    }
     if (body.claveNueva !== body.confirmarClave) {
       setPasswordError('La nueva contraseña y su confirmación no coinciden.')
       setSavingPassword(false)
@@ -200,7 +207,7 @@ export default function Perfil() {
           {editable && (
             <section className="mt-10 border-t border-line pt-8" aria-labelledby="password-heading">
               <h2 id="password-heading" className="text-2xl">Seguridad</h2>
-              <p className="mt-2 text-sm text-muted">Cambia tu contraseña cuando lo necesites. Usa al menos 10 caracteres.</p>
+              <p className="mt-2 text-sm text-muted">Cambia tu contraseña cuando lo necesites. Usa al menos 8 caracteres, una mayúscula, un número y un símbolo.</p>
               <form className="mt-5 grid gap-5" onSubmit={cambiarClave}>
                 <div>
                   <label htmlFor="current-password" className="label">Contraseña actual</label>
@@ -208,11 +215,11 @@ export default function Perfil() {
                 </div>
                 <div>
                   <label htmlFor="new-password" className="label">Nueva contraseña</label>
-                  <input id="new-password" name="claveNueva" className="input" type="password" autoComplete="new-password" required minLength={10} maxLength={200} />
+                  <input id="new-password" name="claveNueva" className="input" type="password" autoComplete="new-password" required minLength={8} maxLength={200} />
                 </div>
                 <div>
                   <label htmlFor="confirm-password" className="label">Confirmar nueva contraseña</label>
-                  <input id="confirm-password" name="confirmarClave" className="input" type="password" autoComplete="new-password" required minLength={10} maxLength={200} />
+                  <input id="confirm-password" name="confirmarClave" className="input" type="password" autoComplete="new-password" required minLength={8} maxLength={200} />
                 </div>
                 {passwordError && <p className="text-sm text-bad" role="alert">{passwordError}</p>}
                 {passwordSuccess && <p className="flex items-center gap-2 text-sm text-ok" role="status"><Check size={16} aria-hidden="true" />{passwordSuccess}</p>}

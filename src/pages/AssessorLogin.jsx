@@ -2,6 +2,16 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LockKeyhole } from 'lucide-react'
 import { apiFetch, setAuthToken } from '../lib/api.js'
+import { isValidPassword } from '../lib/auth-security.js'
+
+function mensajeBloqueo(segundos) {
+  if (segundos >= 3600) return '1 hora'
+  if (segundos >= 60) {
+    const minutos = Math.ceil(segundos / 60)
+    return `${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}`
+  }
+  return `${segundos} ${segundos === 1 ? 'segundo' : 'segundos'}`
+}
 
 export default function AssessorLogin() {
   const navigate = useNavigate()
@@ -12,11 +22,14 @@ export default function AssessorLogin() {
   const params = new URLSearchParams(window.location.search)
   const errorUrl = {
     configuracion: 'El acceso administrativo no está configurado todavía.',
-    datos: 'Revisa los datos ingresados. La clave debe tener al menos 10 caracteres.',
+    datos: 'Revisa los datos ingresados.',
+    clave: 'La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.',
     duplicado: 'Ya existe una cuenta con ese correo.',
     credenciales: 'Correo o clave incorrectos.',
     sesion: 'Inicia sesión con una cuenta de asesor para acceder al dashboard.',
     perfil: 'Inicia sesión para consultar y actualizar tu perfil.',
+    bloqueado: 'Demasiados intentos fallidos. Inténtalo de nuevo más tarde.',
+    historial: 'Inicia sesión con tu cuenta de cliente para consultar tus compras.',
   }[params.get('error')] || ''
   const error = mensajeError || errorUrl
 
@@ -28,10 +41,14 @@ export default function AssessorLogin() {
 
   async function enviar(event) {
     event.preventDefault()
-    setEnviando(true)
     setMensajeError('')
     const form = event.currentTarget
     const body = Object.fromEntries(new FormData(form))
+    if (registrar && !isValidPassword(body.clave)) {
+      setMensajeError('La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.')
+      return
+    }
+    setEnviando(true)
     try {
       const response = await apiFetch(registrar ? '/api/auth/register' : '/api/auth/login', {
         method: 'POST',
@@ -39,11 +56,15 @@ export default function AssessorLogin() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
+        if (data.error === 'cuenta_bloqueada') {
+          throw new Error(`Demasiados intentos fallidos. Inténtalo de nuevo en ${mensajeBloqueo(data.retryAfterSeconds)}.`)
+        }
         const messages = {
           acceso_no_configurado: 'El acceso administrativo aún no está configurado.',
           datos_invalidos: 'Revisa la información ingresada.',
           cuenta_no_creada: 'No se pudo crear la cuenta. Verifica si el correo ya está registrado.',
           credenciales_invalidas: 'Correo o contraseña incorrectos.',
+          clave_insegura: 'La contraseña debe tener al menos 8 caracteres, una mayúscula, un número y un símbolo.',
           origen_invalido: 'No se pudo validar el origen de la solicitud.',
           almacenamiento_no_configurado: 'El servicio de cuentas no está disponible todavía.',
         }
@@ -123,8 +144,8 @@ export default function AssessorLogin() {
             )}
             <div>
               <label htmlFor="account-password" className="mb-1 block text-sm font-semibold">Contraseña</label>
-              <input id="account-password" name="clave" type="password" className="input" autoComplete={registrar ? 'new-password' : 'current-password'} required minLength={registrar ? 10 : 1} maxLength={200} />
-              {registrar && <p className="mt-1 text-xs text-muted">Usa al menos 10 caracteres.</p>}
+              <input id="account-password" name="clave" type="password" className="input" autoComplete={registrar ? 'new-password' : 'current-password'} required minLength={registrar ? 8 : 1} maxLength={200} />
+              {registrar && <p className="mt-1 text-xs text-muted">Usa al menos 8 caracteres, una mayúscula, un número y un símbolo.</p>}
             </div>
             {registrar && (
               <label className="flex items-start gap-2 text-sm text-muted">

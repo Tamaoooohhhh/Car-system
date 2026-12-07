@@ -3,9 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, CreditCard, Landmark, Loader2, Lock, MessageCircle } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
 import { apiFetch } from '../lib/api.js'
-import { porSku } from '../lib/catalog'
 import { cop } from '../lib/format.js'
-import precios from '../data/precios.json'
+import { useCatalog } from '../lib/catalog-store.jsx'
 import { Cabecera } from '../components/ui.jsx'
 import { Consentimiento, Field, inputProps } from '../components/forms.jsx'
 
@@ -39,17 +38,18 @@ function validar(f) {
   return e
 }
 
-function Resumen({ items, total }) {
+function Resumen({ items, total, porSku }) {
   return (
     <aside className="bg-paper border border-line rounded-xl p-6 self-start lg:sticky lg:top-24" aria-label="Resumen del pedido">
       <h2 className="text-xl">Resumen del pedido</h2>
       <ul className="mt-4 border-t border-navy">
         {items.map((i) => {
           const p = porSku(i.sku)
+          if (!p) return <li key={i.sku} className="py-3 border-b border-line text-sm text-bad">{i.qty} × {i.sku}: no disponible en el catálogo actual.</li>
           return (
             <li key={i.sku} className="py-3 border-b border-line flex justify-between gap-4 text-sm">
               <span><span className="font-medium">{i.qty} × {p.producto}</span><span className="block mono text-xs text-muted">{p.sku} · {p.referencia}</span></span>
-              <span className="num font-medium whitespace-nowrap">{cop(precios[i.sku] * i.qty)}</span>
+              <span className="num font-medium whitespace-nowrap">{p.precioCop === null ? 'Por confirmar' : cop(p.precioCop * i.qty)}</span>
             </li>
           )
         })}
@@ -66,13 +66,18 @@ function Resumen({ items, total }) {
 export default function Pago() {
   const q = useQuote()
   const nav = useNavigate()
+  const { porSku, loading: cargandoCatalogo, error: errorCatalogo, recargar } = useCatalog()
   const [f, setF] = useState(() => ({ ...FORM_VACIO, nombre: q.datos.nombre, consentimiento: q.datos.consentimiento }))
   const [errores, setErrores] = useState({})
   const [errorPedido, setErrorPedido] = useState('')
   const [estado, setEstado] = useState('editando') // editando | procesando | rechazado
   const set = (patch) => setF((s) => ({ ...s, ...patch }))
   const { items } = q
-  const total = items.reduce((a, i) => a + precios[i.sku] * i.qty, 0)
+  const total = items.reduce((sum, item) => sum + (porSku(item.sku)?.precioCop || 0) * item.qty, 0)
+  const productosConPrecio = !cargandoCatalogo && !errorCatalogo && items.every((item) => {
+    const product = porSku(item.sku)
+    return product && Number.isSafeInteger(product.precioCop) && product.precioCop > 0
+  })
 
   if (items.length === 0) {
     return (
@@ -92,6 +97,7 @@ export default function Pago() {
   const pagar = async (e) => {
     e.preventDefault()
     const err = validar(f)
+    if (!productosConPrecio) err.items = 'No se puede calcular el pedido con seguridad sin precios vigentes de Google Sheets.'
     setErrores(err)
     if (Object.keys(err).length) {
       document.getElementById(Object.keys(err)[0])?.focus()
@@ -140,6 +146,11 @@ export default function Pago() {
       <Cabecera titulo="Pagar">Completa tus datos y elige cómo pagar. También puedes <Link to="/cotizacion" className="link">revisar tu carrito</Link>.</Cabecera>
       <div className="wrap py-10 grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
         <form className="grid gap-8" onSubmit={pagar} noValidate>
+          {(cargandoCatalogo || errorCatalogo || !productosConPrecio) && <div className="rounded-lg border border-line bg-white p-4 text-sm" role={errorCatalogo ? 'alert' : 'status'}>
+            <p>{cargandoCatalogo ? 'Consultando los precios vigentes en Google Sheets…' : errorCatalogo || 'Alguna referencia no tiene un precio vigente en Google Sheets. El pedido no se puede cobrar hasta confirmarlo.'}</p>
+            {errorCatalogo && <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>}
+          </div>}
+          {errores.items && <p className="text-sm text-bad" role="alert">{errores.items}</p>}
           <fieldset className="grid gap-5">
             <legend className="text-2xl font-display font-bold mb-1">Tus datos</legend>
             <Field id="nombre" label="Nombre completo o razón social" error={errores.nombre}>
@@ -230,7 +241,7 @@ export default function Pago() {
           {errorPedido && <p className="text-sm bg-bad-tint text-bad rounded-md px-4 py-3" role="alert">{errorPedido}</p>}
 
           <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className="btn btn-primary" disabled={procesando}>
+            <button type="submit" className="btn btn-primary" disabled={procesando || !productosConPrecio}>
               {procesando ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
               {procesando ? 'Procesando el pago…' : `Pagar ${cop(total)}`}
             </button>
@@ -238,7 +249,7 @@ export default function Pago() {
           </div>
         </form>
 
-        <Resumen items={items} total={total} />
+        <Resumen items={items} total={total} porSku={porSku} />
       </div>
     </>
   )

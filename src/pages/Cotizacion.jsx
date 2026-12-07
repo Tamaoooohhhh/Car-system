@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CreditCard, Minus, Plus, Trash2 } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
-import { porSku } from '../lib/catalog'
+import { useCatalog } from '../lib/catalog-store.jsx'
 import { enviarSolicitud } from '../lib/requests.js'
 import { Cabecera, IconoCategoria } from '../components/ui.jsx'
 import { Consentimiento, Envio, Field, inputProps } from '../components/forms.jsx'
@@ -68,27 +68,33 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
 
 export default function Cotizacion() {
   const q = useQuote()
+  const { porSku, loading: cargandoCatalogo, error: errorCatalogo, recargar } = useCatalog()
   const [errores, setErrores] = useState({})
   const { items, datos } = q
 
-  const enviar = () => enviarSolicitud('/api/solicitudes/cotizacion', {
-    nombre: datos.nombre,
-    tipoCliente: datos.tipo === 'taller' ? 'workshop' : 'individual',
-    telefono: datos.telefono,
-    correo: datos.correo,
-    marca: datos.marca,
-    linea: datos.linea,
-    anio: datos.anio,
-    placa: datos.placa,
-    items: items.map((item) => ({ sku: item.sku, cantidad: item.qty })),
-    notas: datos.notas,
-    consentimiento: datos.consentimiento,
-    origen: q.origen,
-  })
+  const enviar = async () => {
+    const resultado = await enviarSolicitud('/api/solicitudes/cotizacion', {
+      nombre: datos.nombre,
+      tipoCliente: datos.tipo === 'taller' ? 'workshop' : 'individual',
+      telefono: datos.telefono,
+      correo: datos.correo,
+      marca: datos.marca,
+      linea: datos.linea,
+      anio: datos.anio,
+      placa: datos.placa,
+      items: items.map((item) => ({ sku: item.sku, cantidad: item.qty })),
+      notas: datos.notas,
+      consentimiento: datos.consentimiento,
+      origen: q.origen,
+    })
+    q.datosSet({ consentimiento: false })
+    return resultado
+  }
 
   const validar = () => {
     const e = validarDatos(datos)
     if (items.length === 0 && !datos.notas.trim()) e.items = 'Agrega al menos una referencia o describe en las notas lo que necesitas.'
+    if (!cargandoCatalogo && items.some((item) => !porSku(item.sku))) e.items = 'Una referencia ya no está en el catálogo de Google Sheets. Actualiza el catálogo antes de enviar.'
     setErrores(e)
     return Object.keys(e).length === 0
   }
@@ -101,6 +107,11 @@ export default function Cotizacion() {
       <div className="wrap py-10 grid gap-12 lg:grid-cols-[1.1fr_0.9fr]">
         <div>
           <h2 className="text-2xl">Repuestos</h2>
+          {errorCatalogo && <div className="mt-4 rounded-lg border border-line bg-white p-4 text-sm" role="alert">
+            <p>{errorCatalogo} No se validarán productos usando datos locales.</p>
+            <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>
+          </div>}
+          {cargandoCatalogo && <p className="mt-4 text-sm text-muted" role="status">Validando el catálogo…</p>}
           {items.length === 0 ? (
             <div className="mt-4 border border-dashed border-[#9db0c0] rounded-lg p-8 text-center">
               <p className="font-medium">Tu lista está vacía.</p>
@@ -111,6 +122,7 @@ export default function Cotizacion() {
             <ul className="mt-4 border-t border-navy">
               {items.map((i) => {
                 const p = porSku(i.sku)
+                if (!p) return <li key={i.sku} className="py-4 border-b border-line text-sm text-bad">{i.qty} × {i.sku}: no disponible en el catálogo actual.</li>
                 return (
                   <li key={i.sku} className="flex flex-wrap items-center gap-4 py-4 border-b border-line">
                     <span className="grid place-items-center size-10 rounded-md bg-teal-tint text-teal-ink"><IconoCategoria categoria={p.categoria} size={20} /></span>
