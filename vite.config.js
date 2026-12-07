@@ -4,12 +4,9 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  base: '/',
+  base: '/Car-system/',
   server: {
     port: 5173,
-    proxy: {
-      '/api': 'http://localhost:8787',
-      '/demo': { target: 'http://localhost:8787', changeOrigin: true },
-    },
+    proxy: { '/api': 'http://localhost:8787' },
   },
 })

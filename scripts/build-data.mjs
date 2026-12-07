@@ -1,5 +1,5 @@
-// Genera catalogo publico y precios del checkout desde productos.csv.
-// - catalog.json: catálogo PÚBLICO (sin precio, costo, stock ni proveedor).
+// Genera fixtures del CRM de demostración; la tienda real consulta Google Sheets.
+// Los archivos resultantes no son fuente de datos para el catálogo ni el checkout de producción.
 import fs from 'node:fs'
 import path from 'node:path'
 import Papa from 'papaparse'
@@ -107,8 +107,8 @@ const catalog = products.map((p) => ({
 
 fs.mkdirSync(path.join(root, 'src/data'), { recursive: true })
 fs.writeFileSync(path.join(root, 'src/data/catalog.json'), JSON.stringify(catalog, null, 1))
-// Los precios solo se usan para presentar el checkout; D1 vuelve a calcular el total.
+// Compatibilidad con la demo local; el checkout de producción toma precios de Google Sheets.
 fs.writeFileSync(path.join(root, 'src/data/precios.json'), JSON.stringify(Object.fromEntries(products.map((p) => [p.sku, p.precio_cop]))))
-// El servidor del bot lee el mismo catálogo público.
+// El servidor local de demostración lee el mismo catálogo de fixtures.
 fs.writeFileSync(path.join(root, 'server/catalog.json'), JSON.stringify(catalog))
 console.log(`Catálogo listo: ${products.length} productos.`)
