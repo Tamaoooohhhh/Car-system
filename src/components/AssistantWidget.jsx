@@ -122,6 +122,29 @@ export default function AssistantWidget({
   }, [authLoading, chat, historial, mensajes, scopeCargado, storage, storageKey])
 
   useEffect(() => {
+    const onQuoteSent = (event) => {
+      const detail = event.detail || {}
+      const ref = detail.id ? String(detail.id).slice(0, 8).toUpperCase() : ''
+      const nombre = detail.nombre ? `${detail.nombre}, tu` : 'Tu'
+      const mensaje = `${nombre} solicitud de cotización${ref ? ` (Ref. ${ref})` : ''} fue enviada correctamente y ya quedó registrada para que nuestro equipo de asesores la revise.\n\n¿Tienes alguna duda sobre las referencias, compatibilidad con tu vehículo o tiempos de entrega, o hay algo más en lo que te pueda ayudar?`
+      setVerHistorial(false)
+      setAbierto(true)
+      setChat((current) => {
+        const base = current.status === 'closed' ? chatVacio() : current
+        const entry = {
+          id: `quote-${Date.now()}`,
+          role: 'assistant',
+          content: mensaje,
+          created_at: new Date().toISOString(),
+        }
+        return { ...base, mensajes: [...base.mensajes, entry] }
+      })
+    }
+    window.addEventListener('carsystem:quote-sent', onQuoteSent)
+    return () => window.removeEventListener('carsystem:quote-sent', onQuoteSent)
+  }, [])
+
+  useEffect(() => {
     if (!chat.id || !abierto || authLoading || scopeCargado !== storageKey) return undefined
     let active = true
     async function sincronizar() {
@@ -508,7 +531,7 @@ export default function AssistantWidget({
   if (authLoading || scopeCargado !== storageKey) return null
 
   return (
-    <aside className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-3">
+    <aside className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-3 print:hidden">
       {abierto && (
         <section className="w-[min(92vw,380px)] h-[min(70vh,560px)] flex flex-col overflow-hidden rounded-xl border border-line bg-white shadow-xl" aria-label="Asistente virtual de CarSystem">
           <header className="flex items-center gap-3 bg-navy px-4 py-3 text-white">

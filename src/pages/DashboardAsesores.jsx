@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, ReceiptText, RefreshCw, Search, Send, Trash2, X } from 'lucide-react'
 import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
 import DashboardAnalytics from '../components/DashboardAnalytics.jsx'
 import DashboardCampaigns from '../components/DashboardCampaigns.jsx'
 import AdvisorAssistantPanel from '../components/AdvisorAssistantPanel.jsx'
-import { cop } from '../lib/format.js'
+import { cop, ESTADOS_PEDIDO, traducirMetodoPago } from '../lib/format.js'
+import { empresa } from '../config/empresa.js'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 
 async function api(path, options = {}) {
@@ -111,6 +112,9 @@ export default function DashboardAsesores() {
   const [cargandoCampanas, setCargandoCampanas] = useState(false)
   const [recordatoriosActivos, setRecordatoriosActivos] = useState(false)
   const [errorRecordatorios, setErrorRecordatorios] = useState('')
+  const [busquedaPedidos, setBusquedaPedidos] = useState('')
+  const [filtroEstadoPedido, setFiltroEstadoPedido] = useState('')
+  const [pedidoComprobante, setPedidoComprobante] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -407,67 +411,201 @@ export default function DashboardAsesores() {
               onGuardar={guardarCampana}
             />
           )}
-          {seccion === 'pedidos' && (
+          {seccion === 'pedidos' && (() => {
+            const q = busquedaPedidos.trim().toLowerCase()
+            const pedidosFiltrados = pedidos.filter((pedido) => {
+              if (filtroEstadoPedido && pedido.status !== filtroEstadoPedido) return false
+              if (!q) return true
+              const texto = [
+                pedido.id,
+                pedido.full_name,
+                pedido.email,
+                pedido.phone,
+                pedido.city,
+                pedido.bold_transaction_id,
+                ...pedido.items.map((item) => `${item.sku} ${item.name}`),
+              ].filter(Boolean).join(' ').toLowerCase()
+              return texto.includes(q)
+            })
+            const hayFiltro = Boolean(q || filtroEstadoPedido)
+            return (
             <>
-              <h2 className="text-2xl">Ventas y pedidos</h2>
-              <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
-                <table className="w-full min-w-[760px] text-left text-sm">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <h2 className="text-2xl">Ventas y pedidos</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="input !min-h-9 !py-1 pl-9 w-64 sm:w-72"
+                      placeholder="Buscar cliente, pedido o ID Bold…"
+                      aria-label="Buscar ventas y pedidos"
+                      value={busquedaPedidos}
+                      onChange={(e) => setBusquedaPedidos(e.target.value)}
+                    />
+                  </div>
+                  <select
+                    className="input !min-h-9 !py-1 w-auto"
+                    aria-label="Filtrar por estado"
+                    value={filtroEstadoPedido}
+                    onChange={(e) => setFiltroEstadoPedido(e.target.value)}
+                  >
+                    <option value="">Todos los estados</option>
+                    {ESTADOS_PEDIDO.map((est) => <option key={est.value} value={est.value}>{est.label}</option>)}
+                  </select>
+                  {hayFiltro && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-line"
+                      onClick={() => { setBusquedaPedidos(''); setFiltroEstadoPedido('') }}
+                    >
+                      Limpiar
+                    </button>
+                  )}
+                </div>
+              </div>
+              {hayFiltro && (
+                <p className="mt-2 text-xs text-muted">
+                  Mostrando {pedidosFiltrados.length} de {pedidos.length} pedidos.
+                </p>
+              )}
+              <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-white">
+                <table className="w-full text-left text-sm">
                   <thead className="bg-paper"><tr>{['Pedido', 'Cliente', 'Fecha', 'Estado', 'Artículos', 'Total', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr></thead>
                   <tbody>
-                    {pedidos.map((pedido) => <tr key={pedido.id} className="border-t border-line align-top">
-                      <td className="p-3 font-mono text-xs">{pedido.id.slice(0, 8)}</td>
+                    {pedidosFiltrados.map((pedido) => <tr key={pedido.id} className="border-t border-line align-top">
+                      <td className="p-3">
+                        <span className="font-mono text-xs font-semibold">CS-{pedido.id.slice(0, 8).toUpperCase()}</span>
+                        {pedido.bold_transaction_id && <span className="block font-mono text-[11px] text-muted">{pedido.bold_transaction_id}</span>}
+                      </td>
                       <td className="p-3">{pedido.full_name}<span className="block text-xs text-muted">{pedido.email}</span></td>
-                      <td className="p-3">{fecha(pedido.created_at)}</td>
-                      <td className="p-3"><select className="input !min-h-9 !py-1" value={pedido.status} onChange={async (event) => {
+                      <td className="p-3 whitespace-nowrap">{fecha(pedido.created_at)}</td>
+                      <td className="p-3"><select className="input !min-h-9 !py-1" value={pedido.status} aria-label={`Estado del pedido ${pedido.id.slice(0, 8)}`} onChange={async (event) => {
                         try {
                           await api('/api/dashboard/pedidos/estado', { method: 'POST', body: JSON.stringify({ id: pedido.id, estado: event.target.value }) })
                           await cargar()
                         } catch (e) { setError(e.message) }
                       }}>
-                        {['paid', 'confirmed', 'preparing', 'dispatched', 'delivered', 'cancelled'].map((status) => <option key={status} value={status}>{status}</option>)}
+                        {ESTADOS_PEDIDO.map((est) => <option key={est.value} value={est.value}>{est.label}</option>)}
                       </select></td>
                       <td className="p-3">{pedido.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</td>
-                      <td className="p-3 whitespace-nowrap">{cop(pedido.total_cop)}</td>
+                      <td className="p-3 whitespace-nowrap font-medium num">{cop(pedido.total_cop)}</td>
                       <td className="p-3">
-                        <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('pedidos', pedido.id, `el pedido ${pedido.id.slice(0, 8)}`)} aria-label={`Borrar pedido ${pedido.id.slice(0, 8)}`}>
-                          <Trash2 size={14} aria-hidden="true" /> Borrar
-                        </button>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button" className="btn btn-sm btn-line" onClick={() => setPedidoComprobante(pedido)} aria-label={`Ver comprobante del pedido ${pedido.id.slice(0, 8)}`}>
+                            <ReceiptText size={14} aria-hidden="true" /> Comprobante
+                          </button>
+                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('pedidos', pedido.id, `el pedido ${pedido.id.slice(0, 8)}`)} aria-label={`Borrar pedido ${pedido.id.slice(0, 8)}`}>
+                            <Trash2 size={14} aria-hidden="true" /> Borrar
+                          </button>
+                        </div>
                       </td>
                     </tr>)}
-                    {!pedidos.length && <tr><td className="p-5 text-muted" colSpan="7">Todavía no hay compras registradas.</td></tr>}
+                    {!pedidosFiltrados.length && <tr><td className="p-5 text-muted" colSpan="7">{hayFiltro ? 'No hay pedidos que coincidan con la búsqueda.' : 'Todavía no hay compras registradas.'}</td></tr>}
                   </tbody>
                 </table>
               </div>
+
+              {pedidoComprobante && (
+                <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-comprobante-titulo">
+                  <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border-2 border-navy bg-white">
+                    <div className="flex items-center justify-between gap-4 border-b border-line bg-paper px-6 py-4">
+                      <div>
+                        <h3 id="modal-comprobante-titulo" className="text-lg font-bold text-navy">
+                          Comprobante CS-{pedidoComprobante.id.slice(0, 8).toUpperCase()}
+                        </h3>
+                        <p className="text-xs text-muted">{fecha(pedidoComprobante.created_at)}</p>
+                      </div>
+                      <button type="button" className="rounded-md p-1.5 text-muted hover:bg-white hover:text-navy" onClick={() => setPedidoComprobante(null)} aria-label="Cerrar comprobante">
+                        <X size={20} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-5 border-b border-line px-6 py-4 text-sm">
+                      <div>
+                        <p className="text-xs font-semibold uppercase text-muted">Cliente</p>
+                        <p className="mt-1 font-semibold">{pedidoComprobante.full_name}</p>
+                        <p className="text-muted">{pedidoComprobante.email}</p>
+                        {pedidoComprobante.phone && <p className="text-muted mono">{pedidoComprobante.phone}</p>}
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase text-muted">Entrega</p>
+                        <p className="mt-1 font-semibold">{pedidoComprobante.delivery_address}</p>
+                        <p className="text-muted">{pedidoComprobante.city}</p>
+                        {pedidoComprobante.notes && <p className="mt-1 text-muted">Notas: {pedidoComprobante.notes}</p>}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line bg-paper px-6 py-3 text-xs text-muted">
+                      <span>Estado: <strong className="text-ink">{ESTADOS_PEDIDO.find((e) => e.value === pedidoComprobante.status)?.label || pedidoComprobante.status}</strong></span>
+                      <span>Medio de pago: <strong className="text-ink">{traducirMetodoPago(pedidoComprobante.payment_method, pedidoComprobante.bold_payment_method)}</strong></span>
+                      {pedidoComprobante.bold_transaction_id && <span>ID Bold: <strong className="text-ink mono">{pedidoComprobante.bold_transaction_id}</strong></span>}
+                      <span>Referencia: <strong className="text-ink mono">{pedidoComprobante.id}</strong></span>
+                    </div>
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-navy text-xs uppercase text-muted">
+                        <tr>
+                          <th className="py-2.5 px-6">Repuesto</th>
+                          <th className="py-2.5 px-3 text-right">Cant.</th>
+                          <th className="py-2.5 px-3 text-right">Unitario</th>
+                          <th className="py-2.5 px-6 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pedidoComprobante.items.map((item) => (
+                          <tr key={item.sku} className="border-b border-line">
+                            <td className="py-3 px-6">
+                              <span className="font-medium">{item.name}</span>
+                              <span className="block font-mono text-xs text-muted">{item.sku}</span>
+                            </td>
+                            <td className="py-3 px-3 text-right num">{item.quantity}</td>
+                            <td className="py-3 px-3 text-right num whitespace-nowrap">{cop(item.unit_price_cop)}</td>
+                            <td className="py-3 px-6 text-right num font-semibold whitespace-nowrap">{cop(item.unit_price_cop * item.quantity)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="flex items-baseline justify-between bg-paper px-6 py-4">
+                      <span className="text-xs text-muted">{empresa.razonSocial}</span>
+                      <div className="text-right">
+                        <span className="block text-xs font-semibold uppercase text-muted">Total pagado</span>
+                        <span className="font-display text-2xl font-bold text-navy num">{cop(pedidoComprobante.total_cop)}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </>
-          )}
+            )
+          })()}
           {seccion === 'cotizaciones' && (
             <>
               <h2 className="text-2xl">Solicitudes de cotización</h2>
-              <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-white">
-                <table className="w-full min-w-[1050px] text-left text-sm">
+              <div className="mt-5 rounded-xl border border-line bg-white overflow-hidden">
+                <table className="w-full text-left text-sm">
                   <thead className="bg-paper">
-                    <tr>{['Cliente y contacto', 'Vehículo', 'Solicitud', 'Origen', 'Fecha', 'Estado', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
+                    <tr>{['Cliente', 'Vehículo', 'Solicitud', 'Origen y fecha', 'Estado', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
                   </thead>
                   <tbody>
                     {cotizaciones.map((request) => (
                       <tr key={request.id} className="border-t border-line align-top">
-                        <td className="p-3">
+                        <td className="p-3 break-words">
                           <span className="font-semibold">{request.full_name}</span>
-                          {request.phone && <span className="block text-xs text-muted">{request.phone}</span>}
-                          {request.email && <span className="block text-xs text-muted">{request.email}</span>}
+                          {request.phone && <span className="block text-xs text-muted mono">{request.phone}</span>}
+                          {request.email && <span className="block text-xs text-muted break-all">{request.email}</span>}
                         </td>
                         <td className="p-3">
                           {[request.make, request.line, request.year].filter(Boolean).join(' ') || '—'}
-                          {request.plate && <span className="block text-xs text-muted">Placa: {request.plate}</span>}
+                          {request.plate && <span className="block text-xs text-muted mono">Placa: {request.plate}</span>}
                         </td>
-                        <td className="max-w-sm p-3">
+                        <td className="p-3 max-w-xs break-words">
                           {request.items.map((item) => <span key={item.sku || item.description} className="mb-1 block">{item.quantity > 1 ? `${item.quantity} × ` : ''}{item.description}</span>)}
                           {request.notes && <span className="block whitespace-pre-wrap text-xs text-muted">{request.notes}</span>}
                         </td>
-                        <td className="p-3">{request.source === 'assistant' ? 'Asistente' : request.source === 'specific_part' ? 'Pieza específica' : 'Formulario web'}</td>
-                        <td className="whitespace-nowrap p-3">{fecha(request.submitted_at)}</td>
+                        <td className="p-3 text-xs">
+                          <span className="block font-medium">{request.source === 'assistant' ? 'Asistente' : request.source === 'specific_part' ? 'Pieza específica' : 'Formulario web'}</span>
+                          <span className="text-muted">{fecha(request.submitted_at)}</span>
+                        </td>
                         <td className="p-3">
-                          <select className="input !min-h-9 !py-1" value={request.status} aria-label={`Estado de solicitud ${request.id.slice(0, 8)}`} onChange={async (event) => {
+                          <select className="input !min-h-9 !py-1 w-auto" value={request.status} aria-label={`Estado de solicitud ${request.id.slice(0, 8)}`} onChange={async (event) => {
                             try {
                               await api('/api/dashboard/cotizaciones/estado', { method: 'POST', body: JSON.stringify({ id: request.id, estado: event.target.value }) })
                               await cargar()
@@ -486,7 +624,7 @@ export default function DashboardAsesores() {
                         </td>
                       </tr>
                     ))}
-                    {!cotizaciones.length && <tr><td className="p-5 text-muted" colSpan="7">Todavía no hay cotizaciones enviadas.</td></tr>}
+                    {!cotizaciones.length && <tr><td className="p-5 text-muted" colSpan="6">Todavía no hay cotizaciones enviadas.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -501,7 +639,7 @@ export default function DashboardAsesores() {
                 <button type="button" className={recordatoriosActivos ? 'btn btn-line' : 'btn btn-dark'} disabled={guardando} onClick={() => cambiarRecordatoriosActivos(!recordatoriosActivos)}>
                   {recordatoriosActivos ? 'Desactivar recordatorios' : 'Activar recordatorios'}
                 </button>
-                <p className="basis-full text-xs text-muted">El cliente activa los avisos desde el chat y autoriza su recepción en la ventana nativa del navegador. No se envían mensajes por WhatsApp.</p>
+                <p className="basis-full text-xs text-muted">El cliente activa los avisos desde el chat y autoriza su recepción en la ventana nativa del navegador.</p>
               </div>
               {errorRecordatorios && <p className="mt-3 text-sm text-bad" role="alert">{errorRecordatorios}</p>}
             </>

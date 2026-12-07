@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { CreditCard, Minus, Plus, Trash2 } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
 import { useCatalog } from '../lib/catalog-store.jsx'
+import { cop } from '../lib/format.js'
 import { enviarSolicitud } from '../lib/requests.js'
 import { isValidColombianPhone, isValidEmail, normalizeColombianPhone, normalizeEmail } from '../lib/auth-security.js'
 import { Cabecera, ImagenProducto } from '../components/ui.jsx'
@@ -47,10 +48,10 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
       </div>
       <div className="grid sm:grid-cols-2 gap-5">
         <Field id="telefono" label="Teléfono" error={errorTelefono}>
-          <input {...inputProps('telefono', errorTelefono)} type="tel" inputMode="numeric" autoComplete="tel" placeholder="3001234567" maxLength={20} value={datos.telefono} onChange={(e) => set({ telefono: e.target.value })} />
+          <input {...inputProps('telefono', errorTelefono)} type="tel" inputMode="numeric" autoComplete="tel" placeholder="300 123 4567" maxLength={20} value={datos.telefono.trim() ? datos.telefono : ''} onChange={(e) => set({ telefono: e.target.value })} />
         </Field>
         <Field id="correo" label="Correo electrónico" error={errorCorreo}>
-          <input {...inputProps('correo', errorCorreo)} type="email" autoComplete="email" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
+          <input {...inputProps('correo', errorCorreo)} type="email" autoComplete="email" placeholder="correo@ejemplo.com" maxLength={254} value={datos.correo} onChange={(e) => set({ correo: e.target.value })} />
         </Field>
       </div>
       <fieldset className="grid gap-5">
@@ -66,7 +67,7 @@ export function CamposCliente({ datos, set, errores, notasLabel = 'Notas para el
             <input {...inputProps('anio')} inputMode="numeric" maxLength={4} placeholder="2016" value={datos.anio} onChange={(e) => set({ anio: e.target.value.replace(/\D/g, '') })} />
           </Field>
           <Field id="placa" label="Placa (opcional)">
-            <input {...inputProps('placa')} maxLength={7} value={datos.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })} />
+            <input {...inputProps('placa')} placeholder="ABC123" maxLength={7} value={datos.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })} />
           </Field>
         </div>
       </fieldset>
@@ -189,6 +190,11 @@ export default function Cotizacion() {
                     <div className="grow min-w-[12rem]">
                       <Link to={`/catalogo/${p.sku}`} className="font-semibold hover:underline">{p.producto}</Link>
                       <p className="text-xs text-muted mono">{p.sku} · {p.referencia}</p>
+                      <p className="mt-1 text-sm font-medium num">
+                        {Number.isSafeInteger(p.precioCop) && p.precioCop > 0
+                          ? `${cop(p.precioCop)} c/u · Subtotal ${cop(p.precioCop * i.qty)}`
+                          : 'Precio por confirmar en cotización'}
+                      </p>
                       {maxStock !== null && i.qty > maxStock && (
                         <p className="mt-1 text-xs font-medium text-bad" role="alert">
                           No hay stock suficiente (disponible: {maxStock}).
@@ -220,7 +226,22 @@ export default function Cotizacion() {
           <div>
             <p className="text-sm text-muted">Al enviar, tu solicitud quedará guardada para que CarSystem prepare una cotización. El precio, la disponibilidad y el plazo se confirman en esa cotización.</p>
           </div>
-          <Envio onEnviar={enviar} onValidar={validar} etiqueta="Enviar solicitud de cotización" />
+          <Envio
+            onEnviar={enviar}
+            onValidar={validar}
+            ocultarConfirmacion
+            onEnviado={(resultado) => {
+              window.dispatchEvent(new CustomEvent('carsystem:quote-sent', {
+                detail: {
+                  id: resultado.id,
+                  nombre: datos.nombre.trim(),
+                  itemsCount: items.length,
+                  sheetsSync: resultado.sheetsSync,
+                },
+              }))
+            }}
+            etiqueta="Enviar solicitud de cotización"
+          />
           {items.length > 0 && (
             <div className="border-t border-line pt-5">
               <p className="text-sm text-muted mb-3">¿Ya sabes lo que necesitas? Paga en línea sin esperar la cotización.</p>

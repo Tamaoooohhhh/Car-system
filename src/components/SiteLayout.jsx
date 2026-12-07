@@ -70,7 +70,7 @@ export default function SiteLayout() {
       <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-orange focus:text-navy focus:px-4 focus:py-2 focus:rounded-md">
         Saltar al contenido
       </a>
-      <header className="sticky top-0 z-40 bg-white border-b border-line">
+      <header className="sticky top-0 z-40 bg-white border-b border-line print:hidden">
         <div className="wrap flex items-center justify-between gap-4 h-[72px]">
           <Link to="/" aria-label="CarSystem, ir al inicio" className="shrink-0 flex items-center">
             <img src="/logo.png" alt="CarSystem" width="78" height="50" className="h-[52px] w-auto" />
@@ -160,7 +160,7 @@ export default function SiteLayout() {
         <Outlet context={{ user, setUser, authLoading, authError }} />
       </main>
 
-      <footer className="border-t border-line bg-paper mt-24">
+      <footer className="border-t border-line bg-paper mt-24 print:hidden">
         <div className="wrap py-14 grid gap-10 md:grid-cols-[1.2fr_1fr_1fr_1fr]">
           <div>
             <img src="/logo.png" alt="CarSystem" width="78" height="50" className="h-[56px] w-auto" />

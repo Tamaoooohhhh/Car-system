@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Plus, RefreshCw } from 'lucide-react'
+import { Pencil, Plus, RefreshCw, X } from 'lucide-react'
 import { cop, int } from '../lib/format.js'
 
 const CAMPANA_VACIA = {
@@ -27,6 +27,7 @@ const CAMPANA_VACIA = {
 export default function DashboardCampaigns({ campanas, cargando, onRecargar, onGuardar }) {
   const [form, setForm] = useState(CAMPANA_VACIA)
   const [editId, setEditId] = useState('')
+  const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
 
@@ -44,6 +45,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
       await onGuardar(form, editId)
       setForm({ ...CAMPANA_VACIA })
       setEditId('')
+      setMostrarFormulario(false)
     } catch (e) {
       setError(e.message || 'No se pudo guardar la campaña.')
     } finally {
@@ -53,6 +55,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
 
   function editar(c) {
     setEditId(c.campanaId)
+    setMostrarFormulario(true)
     setForm({
       ...CAMPANA_VACIA,
       ...c,
@@ -78,7 +81,7 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
         <button type="button" className="btn btn-sm btn-line" onClick={onRecargar} disabled={cargando}>
           <RefreshCw size={15} aria-hidden="true" /> Actualizar
         </button>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => { setForm({ ...CAMPANA_VACIA }); setEditId('') }}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => { setForm({ ...CAMPANA_VACIA }); setEditId(''); setMostrarFormulario(true) }}>
           <Plus size={15} aria-hidden="true" /> Nueva campaña
         </button>
       </div>
@@ -92,8 +95,19 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
 
       {error && <p className="rounded-lg bg-bad-tint px-4 py-3 text-sm text-bad" role="alert">{error}</p>}
 
-      <form className="grid gap-3 rounded-xl border border-line bg-white p-5 sm:grid-cols-2 lg:grid-cols-4" onSubmit={submit}>
-        <h3 className="text-lg font-semibold sm:col-span-2 lg:col-span-4">{editId ? `Editar campaña ${editId}` : 'Registrar campaña'}</h3>
+      {mostrarFormulario && (
+        <form className="grid gap-3 rounded-xl border border-line bg-white p-5 sm:grid-cols-2 lg:grid-cols-4" onSubmit={submit}>
+          <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
+            <h3 className="text-lg font-semibold">{editId ? `Editar campaña ${editId}` : 'Registrar campaña'}</h3>
+            <button
+              type="button"
+              className="rounded-md p-1.5 text-muted hover:bg-paper hover:text-navy"
+              onClick={() => { setMostrarFormulario(false); setForm({ ...CAMPANA_VACIA }); setEditId('') }}
+              aria-label="Cerrar formulario de campaña"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
         <label className="text-sm">ID (ej. CMP-03)<input className="input mt-1" required maxLength={32} disabled={Boolean(editId)} value={form.campanaId} onChange={(e) => setForm({ ...form, campanaId: e.target.value.toUpperCase() })} /></label>
         <label className="text-sm sm:col-span-2">Nombre de campaña<input className="input mt-1" required maxLength={160} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
         <label className="text-sm">Estado
@@ -117,12 +131,13 @@ export default function DashboardCampaigns({ campanas, cargando, onRecargar, onG
           <button type="submit" className="btn btn-dark" disabled={guardando}>
             {guardando ? 'Guardando…' : editId ? 'Guardar cambios' : 'Agregar campaña'}
           </button>
-          {editId && <button type="button" className="btn btn-line" onClick={() => { setForm({ ...CAMPANA_VACIA }); setEditId('') }}>Cancelar</button>}
+          <button type="button" className="btn btn-line" onClick={() => { setMostrarFormulario(false); setForm({ ...CAMPANA_VACIA }); setEditId('') }}>Cancelar</button>
         </div>
       </form>
+      )}
 
       <div className="overflow-x-auto rounded-xl border border-line bg-white">
-        <table className="w-full min-w-[980px] text-left text-sm">
+        <table className="w-full text-left text-sm">
           <thead className="bg-paper">
             <tr>{['ID', 'Campaña', 'Estado', 'Inversión', 'Alcance / Clics', 'Mensajes / Cotiz.', 'Ventas', 'ROI', 'Acción'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr>
           </thead>

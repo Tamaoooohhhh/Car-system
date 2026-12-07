@@ -30,3 +30,39 @@ export function minutosLegibles(min) {
 }
 
 export const horasLegibles = (h) => (h == null ? 'sin dato' : `${numFmt.format(h)} h`)
+
+export const ESTADOS_PEDIDO = [
+  { value: 'paid', label: 'Pagado' },
+  { value: 'confirmed', label: 'Confirmado' },
+  { value: 'preparing', label: 'En preparación' },
+  { value: 'dispatched', label: 'Despachado' },
+  { value: 'delivered', label: 'Entregado' },
+  { value: 'cancelled', label: 'Cancelado' },
+]
+
+const METODOS_PAGO = {
+  CREDIT_CARD: 'Tarjeta de crédito',
+  DEBIT_CARD: 'Tarjeta débito',
+  CARD: 'Tarjeta',
+  PSE: 'PSE (débito bancario)',
+  NEQUI: 'Nequi',
+  BOTON_BANCOLOMBIA: 'Botón Bancolombia',
+  DAVIPLATA: 'Daviplata',
+  EFECTY: 'Efecty',
+  card: 'Tarjeta',
+  pse: 'PSE (débito bancario)',
+}
+
+export function traducirMetodoPago(paymentMethod, boldPaymentMethod) {
+  const raw = String(boldPaymentMethod || paymentMethod || '').trim()
+  if (!raw) return 'Por confirmar'
+  const upper = raw.toUpperCase()
+  if (METODOS_PAGO[raw]) return METODOS_PAGO[raw]
+  if (METODOS_PAGO[upper]) return METODOS_PAGO[upper]
+  if (upper.includes('CREDIT')) return 'Tarjeta de crédito'
+  if (upper.includes('DEBIT')) return 'Tarjeta débito'
+  if (upper.includes('PSE')) return 'PSE (débito bancario)'
+  if (upper.includes('NEQUI')) return 'Nequi'
+  if (upper.includes('BANCOLOMBIA')) return 'Botón Bancolombia'
+  return raw.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
+}

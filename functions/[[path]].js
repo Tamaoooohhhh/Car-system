@@ -152,6 +152,20 @@ async function hmac(secret, value) {
   return base64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value))))
 }
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const BOLD_DEFAULT_IDENTITY_KEY = '1ry2pju4WOBodYbxKckNDOTHq5h9v1XNV1_59SOBxPM'
+
+function boldKeys(env) {
+  return {
+    apiKey: (env.BOLD_IDENTITY_KEY || BOLD_DEFAULT_IDENTITY_KEY).trim(),
+    secretKey: (env.BOLD_SECRET_KEY || '').trim(),
+  }
+}
+
 async function constantTimeEqual(left, right) {
   const digest = async (value) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
   const [a, b] = await Promise.all([digest(left), digest(right)])
@@ -165,7 +179,7 @@ function credentialsConfigured(env) {
 }
 
 function adminCredentials(env) {
-  const username = env.ADMIN_USERNAME || env.ASSESSOR_USERNAME || 'grupo-a-14-'
+  const username = env.ADMIN_USERNAME || env.ASSESSOR_USERNAME
   const password = env.ADMIN_PASSWORD || env.ASSESSOR_PASSWORD
   return username && password ? { username, password } : null
 }
@@ -1128,9 +1142,88 @@ async function customerOrderHistory(request, env) {
   return json({ pedidos: [...pedidosById.values()] }, 200, { 'Cache-Control': 'no-store' })
 }
 
-async function createOrder(request, env, url) {
+async function createOrder() {
+  return json({ error: 'usar_pasarela_bold' }, 410)
+}
+
+function mapBoldMethodToOrderMethod(method) {
+  const normalized = String(method || '').toUpperCase()
+  return normalized.includes('PSE') ? 'pse' : 'card'
+}
+
+async function fetchBoldVoucher(orderId, apiKey) {
+  const response = await fetch(`https://payments.api.bold.co/v2/payment-voucher/${encodeURIComponent(orderId)}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `x-api-key ${apiKey}`,
+      Accept: 'application/json',
+    },
+  })
+  if (response.status === 404) return { found: false, status: 'PENDING', raw: null }
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data) {
+    throw new Error(`bold_api_${response.status}`)
+  }
+  const payload = data.payload && typeof data.payload === 'object' ? data.payload : data
+  const paymentStatus = String(payload.payment_status || payload.status || data.payment_status || data.status || '').toUpperCase()
+  const totalRaw = payload.total ?? payload.amount ?? payload.total_amount ?? data.total ?? data.amount
+  const total = totalRaw !== undefined && totalRaw !== null ? Number(totalRaw) : null
+  const paymentMethod = String(payload.payment_method || payload.method || data.payment_method || '')
+  const transactionId = String(payload.transaction_id || payload.id || data.transaction_id || '')
+  return { found: true, status: paymentStatus, total, paymentMethod, transactionId, raw: payload }
+}
+
+async function finalizeBoldOrder(env, intent, voucher) {
+  const existing = await env.DB.prepare('SELECT id FROM orders WHERE id = ?').bind(intent.id).first()
+  if (existing) {
+    await env.DB.prepare('UPDATE payment_intents SET status = ?, order_id = ?, bold_transaction_id = COALESCE(bold_transaction_id, ?), bold_payment_method = COALESCE(bold_payment_method, ?), updated_at = ? WHERE id = ?')
+      .bind('completed', intent.id, voucher.transactionId || null, voucher.paymentMethod || null, new Date().toISOString(), intent.id).run()
+    return intent.id
+  }
+
+  let parsedItems = []
+  try { parsedItems = JSON.parse(intent.items_json) } catch { parsedItems = [] }
+  if (!Array.isArray(parsedItems) || parsedItems.length === 0) throw new Error('items_invalidos')
+
+  const personId = intent.person_id || crypto.randomUUID()
+  const now = new Date().toISOString()
+  const orderMethod = mapBoldMethodToOrderMethod(voucher.paymentMethod)
+  const statements = [
+    env.DB.prepare('INSERT INTO people (id, full_name, phone, email, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(personId, intent.customer_name, intent.phone, intent.email, now),
+    env.DB.prepare('INSERT INTO orders (id, person_id, account_id, status, payment_method, payment_simulated, total_cop, city, delivery_address, notes, receipt_token_hash, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)')
+      .bind(intent.id, personId, intent.account_id || null, 'paid', orderMethod, intent.total_cop, intent.city, intent.delivery_address, intent.notes || '', intent.receipt_token_hash, now),
+    env.DB.prepare('INSERT INTO order_consents (order_id, notice_version, accepted_at) VALUES (?, ?, ?)')
+      .bind(intent.id, '1', now),
+  ]
+  for (const item of parsedItems) {
+    statements.push(env.DB.prepare(`INSERT INTO products (sku, name, category, description, image_url, unit_price_cop, active)
+      VALUES (?, ?, ?, ?, ?, ?, 1)
+      ON CONFLICT(sku) DO UPDATE SET
+        name = excluded.name,
+        category = excluded.category,
+        description = excluded.description,
+        image_url = excluded.image_url,
+        unit_price_cop = excluded.unit_price_cop,
+        active = 1`)
+      .bind(item.sku, item.name, item.category || '', item.description || '', item.imageUrl || '', item.unitPriceCop))
+    statements.push(env.DB.prepare('INSERT INTO order_items (id, order_id, sku, quantity, unit_price_cop) VALUES (?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), intent.id, item.sku, item.quantity, item.unitPriceCop))
+  }
+  statements.push(
+    env.DB.prepare('UPDATE payment_intents SET status = ?, order_id = ?, bold_transaction_id = ?, bold_payment_method = ?, updated_at = ? WHERE id = ?')
+      .bind('completed', intent.id, voucher.transactionId || null, voucher.paymentMethod || null, now, intent.id),
+  )
+  await env.DB.batch(statements)
+  return intent.id
+}
+
+async function initBoldCheckout(request, env, url) {
   if (!originPermitido(request.headers.get('Origin'), url.origin)) return json({ error: 'origen_invalido' }, 403)
   if (!env.DB || !sessionSecret(env) || sessionSecret(env).length < 32) return json({ error: 'almacenamiento_no_configurado' }, 503)
+  const { apiKey, secretKey } = boldKeys(env)
+  if (!apiKey || !secretKey) return json({ error: 'pasarela_no_configurada' }, 503)
+
   let body
   try {
     body = await requestJson(request, 16 * 1024)
@@ -1142,6 +1235,7 @@ async function createOrder(request, env, url) {
   const phone = validContact({ telefono: body.celular, correo: email })
   const city = value(body, 'ciudad', 80)
   const address = value(body, 'direccion', 200)
+  const notes = value(body, 'notas', 1000)
   const type = body.tipoCliente
   const items = Array.isArray(body.items) ? body.items : []
   if (
@@ -1149,14 +1243,14 @@ async function createOrder(request, env, url) {
     || !phone.valid || !phone.phone || city.length < 2 || address.length < 5
     || !['workshop', 'individual'].includes(type)
     || body.consentimiento !== true
-    || !['card', 'pse'].includes(body.metodo)
-    || (body.metodo === 'card' && body.ultimosDigitos === '0002')
     || items.length === 0 || items.length > 30
-  ) return json({ error: body.metodo === 'card' && body.ultimosDigitos === '0002' ? 'pago_rechazado' : 'datos_invalidos' }, body.metodo === 'card' && body.ultimosDigitos === '0002' ? 402 : 400)
+  ) return json({ error: 'datos_invalidos' }, 400)
 
   const normalizedItems = new Map()
   for (const item of items) {
-    if (!item || typeof item.sku !== 'string' || !Number.isInteger(Number(item.cantidad)) || Number(item.cantidad) < 1 || Number(item.cantidad) > 999) return json({ error: 'datos_invalidos' }, 400)
+    if (!item || typeof item.sku !== 'string' || !Number.isInteger(Number(item.cantidad)) || Number(item.cantidad) < 1 || Number(item.cantidad) > 999) {
+      return json({ error: 'datos_invalidos' }, 400)
+    }
     normalizedItems.set(item.sku, (normalizedItems.get(item.sku) || 0) + Number(item.cantidad))
   }
   const skus = [...normalizedItems.keys()]
@@ -1190,53 +1284,171 @@ async function createOrder(request, env, url) {
   if (selectedProducts.some((product) => !Number.isSafeInteger(product.precioCop) || product.precioCop < 1)) {
     return json({ error: 'precio_no_disponible' }, 409)
   }
-  const priceBySku = new Map(selectedProducts.map((product) => [product.sku, product.precioCop]))
-  const total = [...normalizedItems].reduce((sum, [sku, quantity]) => sum + priceBySku.get(sku) * quantity, 0)
-  const personId = crypto.randomUUID()
+  const itemsPayload = selectedProducts.map((product) => ({
+    sku: product.sku,
+    name: product.producto,
+    category: product.categoria || '',
+    description: product.especificacion || '',
+    imageUrl: product.imagenUrl || '',
+    quantity: normalizedItems.get(product.sku),
+    unitPriceCop: product.precioCop,
+  }))
+  const total = itemsPayload.reduce((sum, item) => sum + item.unitPriceCop * item.quantity, 0)
+  if (total < 1000) return json({ error: 'monto_minimo' }, 400)
+
   const orderId = crypto.randomUUID()
   const receiptToken = base64Url(crypto.getRandomValues(new Uint8Array(32)))
   const receiptHash = await hmac(sessionSecret(env), receiptToken)
-  const createdAt = new Date().toISOString()
+  const now = new Date().toISOString()
   const session = await getSession(request, env)
   const accountId = session?.role === 'customer' ? session.sub : null
-  const statements = [
-    env.DB.prepare('INSERT INTO people (id, full_name, phone, email, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(personId, name, phone.phone, email, createdAt),
-    env.DB.prepare('INSERT INTO orders (id, person_id, account_id, payment_method, payment_simulated, total_cop, city, delivery_address, notes, receipt_token_hash, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)')
-      .bind(orderId, personId, accountId, body.metodo, total, city, address, value(body, 'notas', 1000), receiptHash, createdAt),
-    env.DB.prepare('INSERT INTO order_consents (order_id, notice_version, accepted_at) VALUES (?, ?, ?)')
-      .bind(orderId, '1', createdAt),
-  ]
-  for (const product of selectedProducts) {
-      statements.push(env.DB.prepare(`INSERT INTO products (sku, name, category, description, image_url, unit_price_cop, active)
-      VALUES (?, ?, ?, ?, ?, ?, 1)
-      ON CONFLICT(sku) DO UPDATE SET
-        name = excluded.name,
-        category = excluded.category,
-        description = excluded.description,
-        image_url = excluded.image_url,
-        unit_price_cop = excluded.unit_price_cop,
-        active = 1`)
-      .bind(product.sku, product.producto, product.categoria, product.especificacion, product.imagenUrl || '', product.precioCop))
-  }
-  for (const [sku, quantity] of normalizedItems) {
-    statements.push(env.DB.prepare('INSERT INTO order_items (id, order_id, sku, quantity, unit_price_cop) VALUES (?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), orderId, sku, quantity, priceBySku.get(sku)))
-  }
+
   try {
-    await env.DB.batch(statements)
+    await env.DB.prepare(`
+      INSERT INTO payment_intents (
+        id, person_id, account_id, customer_name, customer_type, email, phone,
+        city, delivery_address, notes, items_json, total_cop, receipt_token_hash,
+        status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+    `).bind(
+      orderId, crypto.randomUUID(), accountId, name, type, email, phone.phone,
+      city, address, notes, JSON.stringify(itemsPayload), total, receiptHash,
+      now, now,
+    ).run()
   } catch (error) {
-    console.error('[orders] No se pudo guardar una compra.', error.message)
+    console.error('[bold] No se pudo registrar la intención de pago.', error.message)
     return json({ error: 'pedido_no_guardado' }, 500)
   }
-  return json({ ok: true, id: orderId, receiptToken }, 201)
+
+  const amountStr = String(total)
+  const currency = 'COP'
+  const integritySignature = await sha256Hex(`${orderId}${amountStr}${currency}${secretKey}`)
+  const requestOrigin = request.headers.get('Origin')
+  const safeOrigin = requestOrigin && originPermitido(requestOrigin, url.origin) ? requestOrigin : url.origin
+  const redirectionUrl = `${safeOrigin}/pago`
+  const description = itemsPayload.length === 1
+    ? itemsPayload[0].name
+    : `${itemsPayload.length} referencias de repuestos`
+
+  return json({
+    ok: true,
+    orderId,
+    amount: amountStr,
+    currency,
+    apiKey,
+    integritySignature,
+    description,
+    redirectionUrl,
+    receiptToken,
+    customerData: {
+      email,
+      fullName: name,
+      phone: phone.phone,
+      dialCode: '+57',
+    },
+  }, 201, { 'Cache-Control': 'no-store' })
+}
+
+async function verifyBoldPayment(request, env, url) {
+  if (!originPermitido(request.headers.get('Origin'), url.origin)) return json({ error: 'origen_invalido' }, 403)
+  if (!env.DB || !sessionSecret(env) || sessionSecret(env).length < 32) return json({ error: 'almacenamiento_no_configurado' }, 503)
+  const { apiKey } = boldKeys(env)
+  if (!apiKey) return json({ error: 'pasarela_no_configurada' }, 503)
+
+  let body
+  try {
+    body = await requestJson(request, 4 * 1024)
+  } catch {
+    return json({ error: 'datos_invalidos' }, 400)
+  }
+  const orderId = value(body, 'orderId', 36)
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return json({ error: 'datos_invalidos' }, 400)
+
+  const intent = await env.DB.prepare('SELECT * FROM payment_intents WHERE id = ?').bind(orderId).first()
+  if (!intent) return json({ error: 'intento_no_encontrado' }, 404)
+  if (intent.status === 'completed' && intent.order_id) {
+    return json({ ok: true, status: 'approved', id: intent.order_id }, 200, { 'Cache-Control': 'no-store' })
+  }
+
+  let voucher
+  try {
+    voucher = await fetchBoldVoucher(orderId, apiKey)
+  } catch (error) {
+    console.error('[bold] Error consultando comprobante en Bold.', error.message)
+    return json({ error: 'consulta_bold_fallida' }, 502)
+  }
+
+  if (!voucher.found || ['PENDING', 'PROCESSING', 'IN_PROGRESS', 'CREATED'].includes(voucher.status)) {
+    return json({ ok: true, status: 'pending', orderId, totalCop: intent.total_cop }, 200, { 'Cache-Control': 'no-store' })
+  }
+
+  if (voucher.status === 'APPROVED') {
+    if (voucher.total !== null && Number.isFinite(voucher.total) && Math.round(voucher.total) !== intent.total_cop) {
+      console.error('[bold] Monto reportado por Bold no coincide con el intento.', { orderId, esperado: intent.total_cop, recibido: voucher.total })
+      return json({ error: 'monto_no_coincide' }, 409)
+    }
+    try {
+      const finalizedId = await finalizeBoldOrder(env, intent, voucher)
+      return json({ ok: true, status: 'approved', id: finalizedId }, 200, { 'Cache-Control': 'no-store' })
+    } catch (error) {
+      console.error('[bold] No se pudo finalizar el pedido aprobado.', error.message)
+      return json({ error: 'pedido_no_guardado' }, 500)
+    }
+  }
+
+  const mappedStatus = voucher.status === 'EXPIRED' ? 'expired' : 'rejected'
+  await env.DB.prepare('UPDATE payment_intents SET status = ?, bold_transaction_id = COALESCE(?, bold_transaction_id), bold_payment_method = COALESCE(?, bold_payment_method), updated_at = ? WHERE id = ?')
+    .bind(mappedStatus, voucher.transactionId || null, voucher.paymentMethod || null, new Date().toISOString(), orderId).run()
+  return json({ ok: true, status: 'rejected', boldStatus: voucher.status, orderId }, 200, { 'Cache-Control': 'no-store' })
+}
+
+async function handleBoldWebhook(request, env) {
+  if (!env.DB || !sessionSecret(env) || sessionSecret(env).length < 32) return json({ error: 'almacenamiento_no_configurado' }, 503)
+  const { apiKey } = boldKeys(env)
+  if (!apiKey) return json({ error: 'pasarela_no_configurada' }, 503)
+
+  let body
+  try {
+    body = await requestJson(request, 32 * 1024)
+  } catch {
+    return json({ error: 'datos_invalidos' }, 400)
+  }
+  const orderId = String(body?.data?.metadata?.reference || body?.subject || body?.order_id || body?.data?.order_id || '').trim()
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return json({ ok: true, ignored: true }, 200)
+
+  const intent = await env.DB.prepare('SELECT * FROM payment_intents WHERE id = ?').bind(orderId).first()
+  if (!intent || (intent.status === 'completed' && intent.order_id)) return json({ ok: true }, 200)
+
+  try {
+    const voucher = await fetchBoldVoucher(orderId, apiKey)
+    if (voucher.found && voucher.status === 'APPROVED') {
+      if (voucher.total === null || Math.round(voucher.total) === intent.total_cop) {
+        await finalizeBoldOrder(env, intent, voucher)
+      }
+    } else if (voucher.found && ['REJECTED', 'FAILED', 'VOIDED', 'EXPIRED'].includes(voucher.status)) {
+      await env.DB.prepare('UPDATE payment_intents SET status = ?, updated_at = ? WHERE id = ?')
+        .bind(voucher.status === 'EXPIRED' ? 'expired' : 'rejected', new Date().toISOString(), orderId).run()
+    }
+  } catch (error) {
+    console.error('[bold-webhook] Error procesando notificación.', error.message)
+    return json({ error: 'webhook_error' }, 500)
+  }
+  return json({ ok: true }, 200)
 }
 
 async function getOrderReceipt(request, env, id, url) {
   if (!env.DB || !sessionSecret(env) || sessionSecret(env).length < 32) return json({ error: 'almacenamiento_no_configurado' }, 503)
   const token = url.searchParams.get('token') || ''
-  const order = await env.DB.prepare('SELECT o.id, o.status, o.payment_method, o.payment_simulated, o.receipt_token_hash, o.total_cop, o.city, o.delivery_address, o.created_at, p.full_name, p.email FROM orders o JOIN people p ON p.id = o.person_id WHERE o.id = ?')
-    .bind(id).first()
+  const order = await env.DB.prepare(`
+    SELECT o.id, o.status, o.payment_method, o.payment_simulated, o.receipt_token_hash,
+      o.total_cop, o.city, o.delivery_address, o.notes, o.created_at,
+      p.full_name, p.email, p.phone,
+      pi.bold_transaction_id, pi.bold_payment_method
+    FROM orders o
+    JOIN people p ON p.id = o.person_id
+    LEFT JOIN payment_intents pi ON pi.order_id = o.id
+    WHERE o.id = ?
+  `).bind(id).first()
   if (!order || !(await constantTimeEqual(order.receipt_token_hash, await hmac(sessionSecret(env), token)))) return json({ error: 'pedido_no_encontrado' }, 404)
   const items = await env.DB.prepare('SELECT oi.sku, p.name, oi.quantity, oi.unit_price_cop, p.image_url FROM order_items oi JOIN products p ON p.sku = oi.sku WHERE oi.order_id = ?')
     .bind(id).all()
@@ -1501,7 +1713,17 @@ async function dashboardApi(request, env, url) {
     }, 200, { 'Cache-Control': 'no-store' })
   }
   if (path === '/api/dashboard/pedidos' && request.method === 'GET') {
-    const rows = await env.DB.prepare('SELECT o.id, o.status, o.payment_method, o.payment_simulated, o.total_cop, o.city, o.delivery_address, o.created_at, p.full_name, p.phone, p.email FROM orders o JOIN people p ON p.id = o.person_id ORDER BY o.created_at DESC LIMIT 200').all()
+    const rows = await env.DB.prepare(`
+      SELECT o.id, o.status, o.payment_method, o.payment_simulated, o.total_cop,
+        o.city, o.delivery_address, o.notes, o.created_at,
+        p.full_name, p.phone, p.email,
+        pi.bold_transaction_id, pi.bold_payment_method
+      FROM orders o
+      JOIN people p ON p.id = o.person_id
+      LEFT JOIN payment_intents pi ON pi.order_id = o.id
+      ORDER BY o.created_at DESC
+      LIMIT 200
+    `).all()
     const items = await env.DB.prepare('SELECT oi.order_id, oi.sku, pr.name, oi.quantity, oi.unit_price_cop FROM order_items oi JOIN products pr ON pr.sku = oi.sku ORDER BY oi.order_id, oi.id').all()
     return json({ pedidos: rows.results.map((order) => ({ ...order, items: items.results.filter((item) => item.order_id === order.id) })) }, 200, { 'Cache-Control': 'no-store' })
   }
@@ -2138,6 +2360,9 @@ async function handleApi(request, env, url) {
   }
   if (path === '/api/orders' && request.method === 'GET') return customerOrderHistory(request, env)
   if (path === '/api/orders' && request.method === 'POST') return createOrder(request, env, url)
+  if (path === '/api/orders/bold/init' && request.method === 'POST') return initBoldCheckout(request, env, url)
+  if (path === '/api/orders/bold/verify' && request.method === 'POST') return verifyBoldPayment(request, env, url)
+  if (path === '/api/webhooks/bold' && request.method === 'POST') return handleBoldWebhook(request, env)
   const receipt = path.match(/^\/api\/orders\/([0-9a-f-]{36})$/i)
   if (receipt && request.method === 'GET') return getOrderReceipt(request, env, receipt[1], url)
   if (path.startsWith('/api/dashboard/')) return dashboardApi(request, env, url)
