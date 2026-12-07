@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { ChevronDown, LogIn, LogOut, Menu, Settings, ShoppingCart, X } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { ChevronDown, LayoutDashboard, LogIn, LogOut, Menu, ReceiptText, Settings, ShoppingCart, X } from 'lucide-react'
 import { empresa } from '../config/empresa'
 import { apiFetch, clearAuthToken } from '../lib/api.js'
 import { useQuote } from '../lib/quote.jsx'
@@ -23,6 +23,7 @@ export default function SiteLayout() {
   const [authError, setAuthError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false)
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { total } = useQuote()
 
   useEffect(() => {
@@ -101,6 +102,16 @@ export default function SiteLayout() {
                   <Link to="/perfil" onClick={(event) => event.currentTarget.closest('details').removeAttribute('open')} className="flex items-center gap-2 px-4 py-3 text-sm font-medium hover:bg-paper">
                     <Settings size={16} aria-hidden="true" /> Perfil y ajustes
                   </Link>
+                  {user.role === 'customer' && (
+                    <Link to="/compras" onClick={(event) => event.currentTarget.closest('details').removeAttribute('open')} className="flex items-center gap-2 border-t border-line px-4 py-3 text-sm font-medium hover:bg-paper">
+                      <ReceiptText size={16} aria-hidden="true" /> Historial de compras
+                    </Link>
+                  )}
+                  {user.role === 'admin' && (
+                    <Link to="/dashboard-asesores" onClick={(event) => event.currentTarget.closest('details').removeAttribute('open')} className="flex items-center gap-2 border-t border-line px-4 py-3 text-sm font-medium hover:bg-paper">
+                      <LayoutDashboard size={16} aria-hidden="true" /> Dashboard de asesores
+                    </Link>
+                  )}
                   <button type="button" className="flex w-full items-center gap-2 border-t border-line px-4 py-3 text-left text-sm font-medium text-bad hover:bg-bad-tint disabled:opacity-50" onClick={salir} disabled={loggingOut}>
                     <LogOut size={16} aria-hidden="true" /> {loggingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
                   </button>
@@ -182,7 +193,12 @@ export default function SiteLayout() {
           </p>
         </div>
       </footer>
-      <AssistantWidget user={user} authLoading={authLoading} />
+      <AssistantWidget
+        user={user}
+        authLoading={authLoading}
+        abrirEnPiezaEspecifica={pathname === '/pieza-especifica'}
+        origenSolicitud={pathname === '/pieza-especifica' ? 'specific_part' : 'assistant'}
+      />
     </>
   )
 }

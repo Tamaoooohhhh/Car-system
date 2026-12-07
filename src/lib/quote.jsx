@@ -32,6 +32,7 @@ export function QuoteProvider({ children }) {
         setState((s) => ({ ...s, items: s.items.map((i) => (i.sku === sku ? { ...i, qty: Math.max(1, Math.min(999, qty || 1)) } : i)) })),
       datosSet: (patch) => setState((s) => ({ ...s, datos: { ...s.datos, ...patch } })),
       marcarOrigenAsistente: () => setState((s) => ({ ...s, origen: 'assistant' })),
+      marcarOrigenPiezaEspecifica: () => setState((s) => ({ ...s, origen: 'specific_part' })),
       limpiar: () => setState(vacio),
     }),
     [state],

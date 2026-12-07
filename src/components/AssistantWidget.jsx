@@ -9,8 +9,6 @@ import { useQuote } from '../lib/quote.jsx'
 const SALUDO =
   'Hola, soy el asistente virtual de CarSystem. Si no encuentras una pieza en el catálogo, también podemos conseguirla bajo pedido. Si quieres preparar una solicitud, primero te pediré autorización antes de reunir tus datos.'
 
-const LEGACY_ANONYMOUS_KEY = 'carsystem.chat.public.v2'
-
 function chatVacio() {
   return { id: '', localId: '', token: '', status: 'open', botEnabled: true, rating: null, mensajes: [] }
 }
@@ -29,9 +27,15 @@ function normalizarChat(saved) {
   }
 }
 
-function cargarEstadoChat(key, includeLegacy = false) {
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(normalized + '='.repeat((4 - normalized.length % 4) % 4))
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
+}
+
+function cargarEstadoChat(key, storage) {
   try {
-    const saved = JSON.parse(localStorage.getItem(key) || (includeLegacy ? localStorage.getItem(LEGACY_ANONYMOUS_KEY) : null) || 'null')
+    const saved = JSON.parse(storage.getItem(key) || 'null')
     if (!saved) return { chat: chatVacio(), historial: [] }
     return {
       chat: normalizarChat(saved.active || saved),
@@ -56,13 +60,19 @@ const SUGERENCIAS = [
   },
 ]
 
-export default function AssistantWidget({ user = null, authLoading = false }) {
+export default function AssistantWidget({
+  user = null,
+  authLoading = false,
+  abrirEnPiezaEspecifica = false,
+  origenSolicitud = 'assistant',
+}) {
   const quote = useQuote()
   const [abierto, setAbierto] = useState(false)
   const [texto, setTexto] = useState('')
   const [cargando, setCargando] = useState(false)
   const accountId = user?.role === 'customer' ? String(user.id || user.email || '') : ''
   const storageKey = claveAlmacenamientoChat(accountId)
+  const storage = accountId ? localStorage : sessionStorage
   const [chat, setChat] = useState(chatVacio)
   const [historial, setHistorial] = useState([])
   const [scopeCargado, setScopeCargado] = useState('')
@@ -71,11 +81,14 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
   const mensajes = chat.mensajes
   const [calificacion, setCalificacion] = useState(0)
   const [sugerirCierre, setSugerirCierre] = useState(false)
+  const [notificacionesActivas, setNotificacionesActivas] = useState(false)
+  const [errorNotificaciones, setErrorNotificaciones] = useState('')
   const fin = useRef(null)
+  const preparacionPush = useRef(null)
 
   useEffect(() => {
     if (authLoading) return
-    const estado = cargarEstadoChat(storageKey, !accountId)
+    const estado = cargarEstadoChat(storageKey, storage)
     setChat(estado.chat)
     setHistorial(estado.historial)
     setVerHistorial(false)
@@ -83,16 +96,20 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
   }, [accountId, authLoading, storageKey])
 
   useEffect(() => {
+    if (abrirEnPiezaEspecifica) setAbierto(true)
+  }, [abrirEnPiezaEspecifica])
+
+  useEffect(() => {
     if (authLoading || scopeCargado !== storageKey) return
     try {
-      localStorage.setItem(storageKey, JSON.stringify({
+      storage.setItem(storageKey, JSON.stringify({
         active: { ...chat, mensajes: mensajes.slice(-80) },
         history: historial.slice(-30),
       }))
     } catch (error) {
       console.error('[assistant] No se pudo guardar el historial del chat.', error)
     }
-  }, [authLoading, chat, historial, mensajes, scopeCargado, storageKey])
+  }, [authLoading, chat, historial, mensajes, scopeCargado, storage, storageKey])
 
   useEffect(() => {
     if (!chat.id || !abierto || authLoading || scopeCargado !== storageKey) return undefined
@@ -145,6 +162,165 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
     requestAnimationFrame(() => fin.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }))
   }, [abierto, verHistorial, mensajes.length, cargando, cargandoHistorial])
 
+  useEffect(() => {
+    if ('Notification' in window && 'serviceWorker' in navigator && Notification.permission === 'granted') {
+      navigator.serviceWorker.getRegistration('/service-worker.js')
+        .then((registration) => registration?.pushManager?.getSubscription())
+        .then((subscription) => setNotificacionesActivas(Boolean(subscription)))
+        .catch((error) => console.error('[assistant] No se pudo consultar la suscripción de notificaciones.', error))
+    }
+    const abrirAsistente = () => setAbierto(true)
+    navigator.serviceWorker?.addEventListener('message', abrirAsistente)
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('asistente') === 'abrir') {
+      setAbierto(true)
+      url.searchParams.delete('asistente')
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+    return () => navigator.serviceWorker?.removeEventListener('message', abrirAsistente)
+  }, [])
+
+  useEffect(() => {
+    if (!chat.id || !notificacionesActivas || !('Notification' in window) || Notification.permission !== 'granted') return
+    asociarSuscripcionPush(chat).catch((error) => {
+      console.error('[assistant] No se pudo asociar la notificación a la conversación.', error)
+      setErrorNotificaciones(error.message)
+      setNotificacionesActivas(false)
+    })
+  }, [chat.id, chat.token, notificacionesActivas])
+
+  useEffect(() => {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return
+    prepararPush().catch((error) => {
+      console.warn('[assistant] No se pudo preparar el servicio Push.', error)
+    })
+  }, [])
+
+  async function prepararPush() {
+    if (!preparacionPush.current) {
+      preparacionPush.current = (async () => {
+        const [registration, keyResponse] = await Promise.all([
+          navigator.serviceWorker.register('/service-worker.js')
+            .then(() => navigator.serviceWorker.ready)
+            .catch((error) => {
+              throw new Error(`No se pudo registrar el Service Worker: ${error.message || error}`)
+            }),
+          apiFetch('/api/chats/push-key').catch((error) => {
+            throw new Error(`No se pudo conectar con el API para obtener la clave Push: ${error.message || error}`)
+          }),
+        ])
+        const keyData = await keyResponse.json().catch(() => ({}))
+        if (!keyResponse.ok || typeof keyData.publicKey !== 'string') {
+          throw new Error(keyData.error === 'notificaciones_no_configuradas'
+            ? 'Las notificaciones todavía no están configuradas en el servidor.'
+            : 'No se pudo preparar la notificación del navegador.')
+        }
+        return {
+          registration,
+          applicationServerKey: decodeBase64Url(keyData.publicKey),
+          subscription: await registration.pushManager.getSubscription(),
+        }
+      })()
+    }
+    try {
+      return await preparacionPush.current
+    } catch (error) {
+      preparacionPush.current = null
+      throw error
+    }
+  }
+
+  async function obtenerSuscripcionPush() {
+    const setup = await prepararPush()
+    if (!setup.subscription) {
+      try {
+        setup.subscription = await setup.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: setup.applicationServerKey,
+        })
+      } catch (error) {
+        throw new Error(`El proveedor Push del navegador rechazó la suscripción (${error.name || 'Error'}).`)
+      }
+    }
+    return setup.subscription
+  }
+
+  async function asociarSuscripcionPush(conversacion, subscription) {
+    const pushSubscription = subscription || await obtenerSuscripcionPush()
+    let response
+    try {
+      response = await apiFetch(`/api/chats/${conversacion.id}/push-subscription`, {
+        method: 'POST',
+        body: JSON.stringify({ token: conversacion.token, subscription: pushSubscription.toJSON() }),
+      })
+    } catch (error) {
+      throw new Error(`No se pudo conectar con el API para guardar la suscripción Push: ${error.message || error}`)
+    }
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.ok) throw new Error(data.error || 'No se pudo guardar la suscripción a notificaciones.')
+  }
+
+  async function activarNotificaciones() {
+    setErrorNotificaciones('')
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setErrorNotificaciones('Este navegador no admite notificaciones web.')
+      return
+    }
+    if (!window.isSecureContext) {
+      setErrorNotificaciones('Las notificaciones requieren una conexión segura HTTPS.')
+      return
+    }
+    try {
+      const permission = Notification.permission === 'default'
+        ? await Notification.requestPermission()
+        : Notification.permission
+      if (permission !== 'granted') {
+        setErrorNotificaciones(permission === 'denied'
+          ? 'Las notificaciones están bloqueadas en los ajustes del navegador.'
+          : 'No se concedió permiso para mostrar notificaciones.')
+        return
+      }
+      const subscription = await obtenerSuscripcionPush()
+      let conversacion = chat
+      if (!conversacion.id) {
+        let response
+        try {
+          response = await apiFetch('/api/chats', { method: 'POST' })
+        } catch (error) {
+          throw new Error(`No se pudo conectar con el API para iniciar el chat: ${error.message || error}`)
+        }
+        if (!response.ok) throw new Error(`No se pudo preparar el chat (${response.status}).`)
+        conversacion = { ...conversacion, ...await response.json(), mensajes: conversacion.mensajes }
+        setChat(conversacion)
+      }
+      await asociarSuscripcionPush(conversacion, subscription)
+      setNotificacionesActivas(true)
+    } catch (error) {
+      console.error('[assistant] No se pudieron activar las notificaciones.', error)
+      setErrorNotificaciones(error.message)
+    }
+  }
+
+  async function desactivarNotificaciones() {
+    setErrorNotificaciones('')
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('/service-worker.js')
+      const subscription = await registration?.pushManager?.getSubscription()
+      if (subscription && chat.id) {
+        const response = await apiFetch(`/api/chats/${chat.id}/push-subscription`, {
+          method: 'DELETE',
+          body: JSON.stringify({ token: chat.token, endpoint: subscription.endpoint }),
+        })
+        if (!response.ok) throw new Error('No se pudo desactivar la suscripción en el servidor.')
+      }
+      await subscription?.unsubscribe()
+      setNotificacionesActivas(false)
+    } catch (error) {
+      console.error('[assistant] No se pudieron desactivar las notificaciones.', error)
+      setErrorNotificaciones(error.message)
+    }
+  }
+
   async function enviar(valor = texto) {
     const pregunta = valor.trim()
     if (!pregunta || cargando || chat.status === 'closed') return
@@ -167,6 +343,9 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
         actual = await createResponse.json()
         setChat((current) => ({ ...current, ...actual, mensajes: current.mensajes }))
       }
+      if (notificacionesActivas && Notification.permission === 'granted') {
+        await asociarSuscripcionPush(actual)
+      }
       const response = await apiFetch(`/api/chats/${actual.id}/message`, {
         method: 'POST',
         body: JSON.stringify({ token: actual.token, texto: pregunta }),
@@ -175,8 +354,9 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
       const data = await response.json()
       if (typeof data.text === 'string' && data.solicitud) {
         const { solicitud } = data
-        quote.marcarOrigenAsistente()
-        quote.datosSet({ nombre: solicitud.nombre, tipo: solicitud.tipo === 'workshop' ? 'taller' : 'particular', marca: solicitud.marca, linea: solicitud.linea, anio: solicitud.anio, placa: solicitud.placa, telefono: solicitud.telefono, correo: solicitud.correo, notas: solicitud.pieza, consentimiento: true })
+        if (origenSolicitud === 'specific_part') quote.marcarOrigenPiezaEspecifica()
+        else quote.marcarOrigenAsistente()
+        quote.datosSet({ nombre: solicitud.nombre, tipo: solicitud.tipo === 'workshop' ? 'taller' : 'particular', marca: solicitud.marca, linea: solicitud.linea, anio: solicitud.anio, placa: solicitud.placa, telefono: solicitud.telefono, correo: solicitud.correo, notas: solicitud.pieza, consentimiento: false })
         for (const sku of solicitud.skus) quote.agregar(sku)
       }
       setChat((current) => ({
@@ -284,9 +464,9 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
               <p className="font-semibold">Asistente CarSystem</p>
               <p className="text-xs text-white/80">Repuestos, pedidos bajo pedido y cotizaciones</p>
             </div>
-            <button type="button" className="btn btn-sm btn-ghost-light !px-2" onClick={mostrarHistorial} aria-label="Ver conversaciones anteriores">
+            {accountId && <button type="button" className="btn btn-sm btn-ghost-light !px-2" onClick={mostrarHistorial} aria-label="Ver conversaciones anteriores">
               <History size={17} aria-hidden="true" />
-            </button>
+            </button>}
             {mensajes.length > 0 && !verHistorial && (
               <button type="button" className="btn btn-sm btn-ghost-light !px-2" onClick={nuevaConversacion} disabled={cargando} aria-label="Iniciar nueva conversación">
                 <MessageCircle size={17} aria-hidden="true" />
@@ -296,6 +476,14 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
               <X size={18} aria-hidden="true" />
             </button>
           </header>
+
+          {!verHistorial && 'Notification' in window && <div className="flex items-center justify-between gap-3 border-b border-line bg-white px-3 py-2">
+            <p className="text-xs text-muted">Recibe avisos del asistente aún cuando salgas de la página</p>
+            <button type="button" className="btn btn-sm btn-line whitespace-nowrap" onClick={notificacionesActivas ? desactivarNotificaciones : activarNotificaciones}>
+              {notificacionesActivas ? 'Avisos activos' : 'Activar avisos'}
+            </button>
+          </div>}
+          {errorNotificaciones && !verHistorial && <p className="border-b border-line bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">{errorNotificaciones}</p>}
 
           {verHistorial ? (
             <div className="grow overflow-y-auto space-y-2 bg-[#e8edf1] px-3 py-4" aria-label="Conversaciones anteriores">
@@ -334,6 +522,10 @@ export default function AssistantWidget({ user = null, authLoading = false }) {
               <div ref={fin} />
             </div>
           )}
+
+          {!accountId && !verHistorial && <p className="border-t border-line bg-paper px-3 py-2 text-xs text-muted">
+            Inicia sesión o crea una cuenta para conservar el historial entre sesiones. Este chat de invitado dura solo en esta pestaña.
+          </p>}
 
           {mensajes.length === 0 && !chat.id && !verHistorial && (
             <div className="flex flex-wrap gap-2 border-t border-line bg-white px-3 py-2" aria-label="Preguntas sugeridas">

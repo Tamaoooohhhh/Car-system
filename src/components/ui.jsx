@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Cog, Disc3, Filter, MoveVertical, Plus, Thermometer, Zap } from 'lucide-react'
 import { useQuote } from '../lib/quote.jsx'
 import { empresa } from '../config/empresa'
+import { cop } from '../lib/format.js'
 
 export const ICONO_CATEGORIA = {
   Frenos: Disc3,
@@ -53,9 +54,10 @@ export function TarjetaProducto({ p, nota }) {
       <p className="text-sm text-muted">{p.descripcion || p.especificacion}</p>
       {nota && <p className="text-xs font-medium text-teal-ink">{nota}</p>}
       <div className="mt-auto flex items-center justify-between gap-2 pt-2 relative z-10">
-        <span className="chip chip-neutral">Garantía {p.garantiaMeses} meses</span>
+        <span className="chip chip-neutral">{p.garantiaMeses === null ? 'Garantía por confirmar' : `Garantía ${p.garantiaMeses} meses`}</span>
         <BotonAgregar sku={p.sku} small />
       </div>
+      <p className="border-t border-line pt-3 font-semibold">{p.precioCop === null ? 'Precio por confirmar' : cop(p.precioCop)}</p>
     </article>
   )
 }

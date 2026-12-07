@@ -1,5 +1,5 @@
 export function claveAlmacenamientoChat(accountId) {
-  return accountId ? `carsystem.chat.account.${accountId}.v1` : 'carsystem.chat.public.v3'
+  return accountId ? `carsystem.chat.account.${accountId}.v1` : 'carsystem.chat.guest.session.v1'
 }
 
 export function combinarMensajesChat(servidor, locales) {

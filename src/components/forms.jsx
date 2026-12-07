@@ -45,15 +45,20 @@ export function Consentimiento({ checked, onChange, error }) {
 export function Envio({ onEnviar, onValidar, etiqueta = 'Enviar solicitud' }) {
   const [enviando, setEnviando] = useState(false)
   const [errorEnvio, setErrorEnvio] = useState('')
+  const [aviso, setAviso] = useState('')
   const [id, setId] = useState('')
 
   const enviar = async () => {
     setErrorEnvio('')
+    setAviso('')
     if (!onValidar()) return
     setEnviando(true)
     try {
       const resultado = await onEnviar()
       setId(resultado.id)
+      if (resultado.sheetsSync === false) {
+        setAviso('La solicitud quedó guardada, pero no se sincronizó con la hoja. No la reenvíes; contacta a un asesor para verificarla.')
+      }
     } catch (error) {
       console.error('[solicitud] No se pudo enviar el formulario.', error)
       setErrorEnvio(error.message || 'No se pudo guardar la solicitud. Inténtalo de nuevo.')
@@ -71,6 +76,7 @@ export function Envio({ onEnviar, onValidar, etiqueta = 'Enviar solicitud' }) {
       </div>
       {errorEnvio && <p className="err" role="alert">{errorEnvio}</p>}
       {id && <p className="text-sm text-ok" role="status">Tu solicitud quedó guardada. Referencia: <span className="mono">{id.slice(0, 8).toUpperCase()}</span>.</p>}
+      {aviso && <p className="text-sm text-muted" role="alert">{aviso}</p>}
     </div>
   )
 }
