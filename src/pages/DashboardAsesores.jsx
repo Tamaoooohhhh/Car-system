@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, LogOut, MessageSquare, PackagePlus, Pencil, ReceiptText, RefreshCw, Search, Send, Trash2, X } from 'lucide-react'
-import { IconoCategoria, urlsImagenes } from '../components/ui.jsx'
+import { ConfirmarModal, IconoCategoria, urlsImagenes } from '../components/ui.jsx'
 import DashboardAnalytics from '../components/DashboardAnalytics.jsx'
 import DashboardCampaigns from '../components/DashboardCampaigns.jsx'
 import AdvisorAssistantPanel from '../components/AdvisorAssistantPanel.jsx'
@@ -92,6 +92,7 @@ export default function DashboardAsesores() {
   const [resumen, setResumen] = useState(null)
   const [pedidos, setPedidos] = useState([])
   const [cotizaciones, setCotizaciones] = useState([])
+  const [cotizacionRefResaltada, setCotizacionRefResaltada] = useState('')
   const [gastos, setGastos] = useState([])
   const [categorias, setCategorias] = useState([])
   const [chats, setChats] = useState([])
@@ -117,6 +118,8 @@ export default function DashboardAsesores() {
   const [busquedaPedidos, setBusquedaPedidos] = useState('')
   const [filtroEstadoPedido, setFiltroEstadoPedido] = useState('')
   const [pedidoComprobante, setPedidoComprobante] = useState(null)
+  const [asesoresOnline, setAsesoresOnline] = useState(false)
+  const [confirmarBorrado, setConfirmarBorrado] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -139,13 +142,14 @@ export default function DashboardAsesores() {
 
   const cargar = useCallback(async () => {
     try {
-      const [summary, orderData, quoteData, expenseData, chatData, reminderData] = await Promise.all([
+      const [summary, orderData, quoteData, expenseData, chatData, reminderData, disponibilidadData] = await Promise.all([
         api('/api/dashboard/resumen'),
         api('/api/dashboard/pedidos'),
         api('/api/dashboard/cotizaciones'),
         api('/api/dashboard/gastos'),
         api('/api/dashboard/chats'),
         api('/api/dashboard/recordatorios'),
+        api('/api/dashboard/asesores/disponibilidad').catch(() => ({ online: false })),
       ])
       setResumen(summary)
       setPedidos(orderData.pedidos)
@@ -154,6 +158,7 @@ export default function DashboardAsesores() {
       setCategorias(expenseData.categorias)
       setChats(chatData.chats)
       setRecordatoriosActivos(reminderData.enabled)
+      setAsesoresOnline(Boolean(disponibilidadData?.online))
       setError('')
     } catch (e) {
       setError(e.message)
@@ -225,6 +230,9 @@ export default function DashboardAsesores() {
   }, [])
 
   useEffect(() => {
+    if (autenticado && seccion === 'chats') {
+      api('/api/dashboard/asesores/disponibilidad').then((data) => setAsesoresOnline(Boolean(data.online))).catch(() => {})
+    }
     if (autenticado && seccion === 'productos') cargarProductos()
     if (autenticado && seccion === 'campanas') cargarCampanas()
   }, [autenticado, seccion, cargarProductos, cargarCampanas])
@@ -275,6 +283,22 @@ export default function DashboardAsesores() {
       method: 'POST',
       body: JSON.stringify({ typing: true }),
     }).catch(() => {})
+  }
+
+  async function cambiarDisponibilidad(online) {
+    setGuardando(true)
+    try {
+      const data = await api('/api/dashboard/asesores/disponibilidad', {
+        method: 'POST',
+        body: JSON.stringify({ online }),
+      })
+      setAsesoresOnline(Boolean(data.online))
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setGuardando(false)
+    }
   }
 
   async function guardarGasto(event) {
@@ -376,7 +400,6 @@ export default function DashboardAsesores() {
   }
 
   async function borrarRegistro(tipo, id, etiqueta) {
-    if (!window.confirm(`¿Seguro que deseas borrar ${etiqueta}? Esta acción no se puede deshacer.`)) return
     setGuardando(true)
     setError('')
     try {
@@ -391,6 +414,10 @@ export default function DashboardAsesores() {
     } finally {
       setGuardando(false)
     }
+  }
+
+  function pedirConfirmarBorrado(tipo, id, etiqueta) {
+    setConfirmarBorrado({ tipo, id, etiqueta })
   }
 
   const chatSeleccionado = chats.find((chat) => chat.id === chatId)
@@ -431,6 +458,19 @@ export default function DashboardAsesores() {
         </nav>
         <section className="min-w-0">
           {error && <p className="mb-4 rounded-lg bg-bad-tint px-4 py-3 text-sm text-bad" role="alert">{error}</p>}
+          <ConfirmarModal
+            abierto={Boolean(confirmarBorrado)}
+            titulo="Borrar registro"
+            mensaje={confirmarBorrado ? `¿Seguro que deseas borrar ${confirmarBorrado.etiqueta}? Esta acción no se puede deshacer.` : ''}
+            textoConfirmar="Sí, borrar"
+            peligroso
+            onConfirmar={() => {
+              const { tipo, id, etiqueta } = confirmarBorrado || {}
+              setConfirmarBorrado(null)
+              if (tipo && id) borrarRegistro(tipo, id, etiqueta)
+            }}
+            onCancelar={() => setConfirmarBorrado(null)}
+          />
           {seccion === 'resumen' && (
             <DashboardAnalytics resumen={resumen} onIrA={setSeccion} />
           )}
@@ -529,7 +569,7 @@ export default function DashboardAsesores() {
                           <button type="button" className="btn btn-sm btn-line" onClick={() => setPedidoComprobante(pedido)} aria-label={`Ver comprobante del pedido ${pedido.id.slice(0, 8)}`}>
                             <ReceiptText size={14} aria-hidden="true" /> Comprobante
                           </button>
-                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('pedidos', pedido.id, `el pedido ${pedido.id.slice(0, 8)}`)} aria-label={`Borrar pedido ${pedido.id.slice(0, 8)}`}>
+                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => pedirConfirmarBorrado('pedidos', pedido.id, `el pedido ${pedido.id.slice(0, 8)}`)} aria-label={`Borrar pedido ${pedido.id.slice(0, 8)}`}>
                             <Trash2 size={14} aria-hidden="true" /> Borrar
                           </button>
                         </div>
@@ -616,10 +656,14 @@ export default function DashboardAsesores() {
                     <tr>{['Cliente', 'Vehículo', 'Solicitud', 'Origen y fecha', 'Estado', 'Acción'].map((head) => <th key={head} className="p-3">{head}</th>)}</tr>
                   </thead>
                   <tbody>
-                    {cotizaciones.map((request) => (
-                      <tr key={request.id} className="border-t border-line align-top">
+                    {cotizaciones.map((request) => {
+                      const refCode = String(request.id || '').slice(0, 8).toUpperCase()
+                      const resaltada = cotizacionRefResaltada && cotizacionRefResaltada === refCode
+                      return (
+                      <tr key={request.id} className={`border-t border-line align-top ${resaltada ? 'bg-teal-tint/60' : ''}`}>
                         <td className="p-3 break-words">
                           <span className="font-semibold">{request.full_name}</span>
+                          <span className="block font-mono text-[11px] text-muted">Ref. {refCode}</span>
                           {request.phone && <span className="block text-xs text-muted mono">{request.phone}</span>}
                           {request.email && <span className="block text-xs text-muted break-all">{request.email}</span>}
                         </td>
@@ -649,12 +693,13 @@ export default function DashboardAsesores() {
                           </select>
                         </td>
                         <td className="p-3">
-                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('cotizaciones', request.id, `la cotización de ${request.full_name}`)} aria-label={`Borrar cotización de ${request.full_name}`}>
+                          <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => pedirConfirmarBorrado('cotizaciones', request.id, `la cotización de ${request.full_name}`)} aria-label={`Borrar cotización de ${request.full_name}`}>
                             <Trash2 size={14} aria-hidden="true" /> Borrar
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                     {!cotizaciones.length && <tr><td className="p-5 text-muted" colSpan="6">Todavía no hay cotizaciones enviadas.</td></tr>}
                   </tbody>
                 </table>
@@ -794,8 +839,45 @@ export default function DashboardAsesores() {
           )}
           {seccion === 'chats' && (
             <>
-              <h2 className="text-2xl">Chats de clientes</h2>
-              <p className="mt-1 text-sm text-muted">Al tomar un chat, el asistente deja de responder.</p>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <h2 className="text-2xl">Chats de clientes</h2>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={asesoresOnline}
+                  disabled={guardando}
+                  onClick={() => cambiarDisponibilidad(!asesoresOnline)}
+                  className={`group flex items-center gap-3 rounded-full border px-4 py-2 text-left transition-all duration-200 disabled:opacity-60 ${
+                    asesoresOnline
+                      ? 'border-emerald-300 bg-emerald-50/90 text-emerald-950 shadow-sm hover:bg-emerald-100/80'
+                      : 'border-line bg-white text-ink hover:border-navy/40 hover:bg-paper'
+                  }`}
+                >
+                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                    {asesoresOnline && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    )}
+                    <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${asesoresOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  </span>
+                  <span className="flex flex-col leading-tight">
+                    <span className="text-sm font-semibold">{asesoresOnline ? 'En línea' : 'Desconectado'}</span>
+                    <span className="text-[11px] text-muted">{asesoresOnline ? 'Recibiendo chats' : 'Solo responde el bot'}</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`ml-1 inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                      asesoresOnline ? 'bg-emerald-500' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        asesoresOnline ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+              <p className="mt-1 text-sm text-muted">Al tomar un chat, el asistente deja de responder. Si estás desconectado, el asistente resuelve solo y avisa al cliente cuando pida hablar con una persona.</p>
               {chatsPendientes > 0 && <p className="mt-3 rounded-lg bg-orange-tint px-4 py-3 text-sm font-semibold text-orange-ink" role="status" aria-live="polite">{chatsPendientes} {chatsPendientes === 1 ? 'cliente solicita' : 'clientes solicitan'} atención de un asesor.</p>}
               <div className="mt-5 grid min-h-[460px] gap-4 lg:h-[min(70vh,620px)] lg:grid-cols-[300px_1fr]">
                 <div className="min-h-0 max-h-[320px] overflow-y-auto rounded-xl border border-line bg-white lg:max-h-none" aria-label="Lista de conversaciones">
@@ -807,9 +889,33 @@ export default function DashboardAsesores() {
                   {!chats.length && <p className="p-4 text-sm text-muted">Todavía no hay conversaciones.</p>}
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-white">
-                  {chatSeleccionado ? <>
+                  {chatSeleccionado ? (() => {
+                    const refsEnChat = [...new Set(
+                      mensajes
+                        .filter((m) => m.role === 'assistant')
+                        .flatMap((m) => [...String(m.content || '').matchAll(/Ref\.\s*([A-Z0-9]{6,12})/gi)].map((match) => match[1].toUpperCase())),
+                    )]
+                    return <>
                     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line p-4">
-                      <div className="mr-auto"><h3 className="font-semibold">{chatSeleccionado.customer_name || 'Chat con cliente'}</h3><p className="text-xs text-muted">{estadoChat[chatSeleccionado.status]}</p></div>
+                      <div className="mr-auto">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold">{chatSeleccionado.customer_name || 'Chat con cliente'}</h3>
+                          {refsEnChat.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCotizacionRefResaltada(refsEnChat[0])
+                                setSeccion('cotizaciones')
+                              }}
+                              className="chip chip-ok cursor-pointer text-[11px] hover:opacity-85"
+                              title="Ver en la pestaña de Cotizaciones"
+                            >
+                              Cotización tomada · Ref. {refsEnChat.join(', ')}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted">{estadoChat[chatSeleccionado.status]}</p>
+                      </div>
                       {chatSeleccionado.status === 'waiting_advisor' && <button type="button" className="btn btn-sm btn-primary" disabled={guardando} onClick={() => accionChat('take')}>Tomar chat</button>}
                       {chatSeleccionado.status === 'assigned' && <button type="button" className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('close')}>Finalizar atención</button>}
                       {chatSeleccionado.status === 'closed' && (
@@ -818,7 +924,7 @@ export default function DashboardAsesores() {
                           <button type="button" className="btn btn-sm btn-line" disabled={guardando} onClick={() => accionChat('reopen', { modo: 'bot' })}>Reactivar bot</button>
                         </>
                       )}
-                      <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => borrarRegistro('chats', chatSeleccionado.id, `el chat de ${chatSeleccionado.customer_name || 'este cliente'}`)}>
+                      <button type="button" className="btn btn-sm btn-line text-bad hover:bg-bad-tint" disabled={guardando} onClick={() => pedirConfirmarBorrado('chats', chatSeleccionado.id, `el chat de ${chatSeleccionado.customer_name || 'este cliente'}`)}>
                         <Trash2 size={14} aria-hidden="true" /> Borrar chat
                       </button>
                     </div>
@@ -859,7 +965,8 @@ export default function DashboardAsesores() {
                       <input className="input" value={respuesta} onChange={(event) => notificarEscribiendoAsesor(event.target.value)} placeholder="Escribe una respuesta…" maxLength={2000} required disabled={chatSeleccionado.status !== 'assigned'} />
                       <button className="btn btn-dark !px-3" disabled={guardando || !respuesta.trim() || chatSeleccionado.status !== 'assigned'} aria-label="Enviar respuesta"><Send size={17} /></button>
                     </form>}
-                  </> : <div className="grid grow place-items-center p-8 text-center text-muted"><div><MessageSquare className="mx-auto mb-2" /><p>Selecciona una conversación para verla.</p></div></div>}
+                  </>
+                  })() : <div className="grid grow place-items-center p-8 text-center text-muted"><div><MessageSquare className="mx-auto mb-2" /><p>Selecciona una conversación para verla.</p></div></div>}
                 </div>
               </div>
             </>
