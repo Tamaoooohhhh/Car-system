@@ -161,10 +161,10 @@ export default function SiteLayout() {
       </main>
 
       <footer className="border-t border-line bg-paper mt-24 print:hidden">
-        <div className="wrap py-14 grid gap-10 md:grid-cols-[1.2fr_1fr_1fr_1fr]">
+        <div className="wrap py-12 grid gap-10 md:grid-cols-[1.2fr_1fr_1fr_1fr]">
           <div>
-            <img src="/logo.png" alt="CarSystem" width="78" height="50" className="h-[56px] w-auto" />
-            <p className="mt-4 text-sm text-muted max-w-[34ch]">{empresa.razonSocial} · Distribuidor de repuestos desde {empresa.fundacion}.</p>
+            <h2 className="text-sm font-bold tracking-normal mb-3">{empresa.nombre}</h2>
+            <p className="text-sm text-muted max-w-[34ch]">{empresa.razonSocial} · Distribuidor de repuestos desde {empresa.fundacion}.</p>
           </div>
           <div>
             <h2 className="text-sm font-bold tracking-normal mb-3">Visítanos</h2>
@@ -186,11 +186,6 @@ export default function SiteLayout() {
               <li><Link className="link" to="/privacidad">Privacidad y datos personales</Link></li>
             </ul>
           </div>
-        </div>
-        <div className="border-t border-line">
-          <p className="wrap py-4 text-xs text-muted">
-            Precio, disponibilidad y plazo de entrega se confirman en cada cotización.
-          </p>
         </div>
       </footer>
       <AssistantWidget

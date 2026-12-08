@@ -25,14 +25,12 @@ export default function Catalogo() {
 
   return (
     <>
-      <Cabecera titulo="Catálogo de referencia">
-        Información actualizada del catálogo. La compatibilidad y las especificaciones se muestran tal como están registradas.
-      </Cabecera>
+      <Cabecera titulo="Catálogo de referencia" />
 
       <section className="wrap py-10" aria-label="Buscar en el catálogo">
         <div className="max-w-3xl">
           <div>
-            <label htmlFor="q" className="label">Buscar por nombre, SKU, marca, referencia o compatibilidad</label>
+            <label htmlFor="q" className="label">Buscar repuesto</label>
             <div className="relative">
               <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
               <input id="q" type="search" className="input pl-10" placeholder="Ej.: pastillas, FR-101, Mazda 3" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -52,7 +50,7 @@ export default function Catalogo() {
 
         {loading && <p className="mt-6 text-sm text-muted" role="status">Cargando catálogo…</p>}
         {error && <div className="mt-6 rounded-lg border border-line bg-white p-5" role="alert">
-          <p>{error} La tienda no muestra datos locales desactualizados.</p>
+          <p>{error}</p>
           <button type="button" className="btn btn-line btn-sm mt-3" onClick={recargar}>Intentar de nuevo</button>
         </div>}
         {!loading && !error && <p className="mt-6 text-sm text-muted" role="status" aria-live="polite">
@@ -67,7 +65,7 @@ export default function Catalogo() {
 
         {!loading && !error && items.length === 0 && (
           <div className="mt-6">
-            <BloquePieza compacto texto="No encontramos esa referencia en el catálogo, pero eso no significa que no podamos conseguirla. Cuéntanos qué buscas y un asesor lo consulta." />
+            <BloquePieza compacto texto="No encontramos esa referencia en el catálogo. Cuéntanos qué buscas y un asesor la consulta por ti." />
           </div>
         )}
       </section>
