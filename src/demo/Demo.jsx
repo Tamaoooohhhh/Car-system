@@ -4,6 +4,7 @@ import { ArrowLeft, BarChart3, Boxes, Clock, CreditCard, Download, FileWarning, 
 import { demo, useDemo } from '../lib/demoStore.js'
 import { D, clientesEnriquecidos, interaccionesEnriquecidas, inventarioConAlertas } from '../lib/metrics.js'
 import { descargarCsv } from '../lib/csv.js'
+import { ConfirmarModal } from '../components/ui.jsx'
 import { Embudo, Respuesta, Resumen } from './Analitica.jsx'
 import Bandeja, { PanelConversaciones } from './Bandeja.jsx'
 import Clientes from './Clientes.jsx'
@@ -81,6 +82,7 @@ export default function Demo() {
   const seccion = pathname.replace(/^\/demo\/?/, '').split('/')[0] || 'escenario'
   const [rol, setRol] = useState(() => localStorage.getItem('carsystem.rol') || 'gerencia')
   const [convId, setConvId] = useState(null)
+  const [confirmarReinicio, setConfirmarReinicio] = useState(false)
   const { conversaciones, pedidos } = useDemo()
   const exportable = datosExportables(seccion, conversaciones, pedidos)
   useEffect(() => {
@@ -107,6 +109,15 @@ export default function Demo() {
 
   return (
     <div className="min-h-screen bg-paper">
+      <ConfirmarModal
+        abierto={confirmarReinicio}
+        titulo="Reiniciar demo"
+        mensaje="¿Borrar las conversaciones y pedidos creados en esta demo? Esta acción no se puede deshacer."
+        textoConfirmar="Sí, reiniciar"
+        peligroso
+        onConfirmar={() => { demo.reiniciar(); setConvId(null); setConfirmarReinicio(false) }}
+        onCancelar={() => setConfirmarReinicio(false)}
+      />
       <header className="bg-white border-b border-line sticky top-0 z-30">
         <div className="px-4 md:px-6 h-16 flex items-center gap-4">
           <Link to="/" className="btn btn-sm btn-line"><ArrowLeft size={15} aria-hidden="true" /> Sitio</Link>
@@ -122,7 +133,7 @@ export default function Demo() {
                 {Object.entries(ROLES).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
               </select>
             </div>
-            <button type="button" className="btn btn-sm btn-line" onClick={() => { if (confirm('¿Borrar las conversaciones y pedidos creados en esta demo?')) { demo.reiniciar(); setConvId(null) } }} title="Borrar los casos y pedidos creados en la demo">
+            <button type="button" className="btn btn-sm btn-line" onClick={() => setConfirmarReinicio(true)} title="Borrar los casos y pedidos creados en la demo">
               <Trash2 size={15} aria-hidden="true" /><span className="hidden lg:inline">Reiniciar demo</span>
             </button>
           </div>

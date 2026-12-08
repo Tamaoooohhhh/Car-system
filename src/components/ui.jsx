@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Cog, Disc3, Filter, MoveVertical, Plus, Thermometer, Zap } from 'lucide-react'
+import { ArrowRight, Check, Cog, Disc3, Filter, MoveVertical, Plus, Thermometer, X, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useQuote } from '../lib/quote.jsx'
 import { useCatalog } from '../lib/catalog-store.jsx'
@@ -256,6 +256,45 @@ export function Cabecera({ titulo, children, cola }) {
           {children && <p className="mt-4 text-lg text-muted max-w-[62ch]">{children}</p>}
         </div>
         {cola}
+      </div>
+    </div>
+  )
+}
+
+export function ConfirmarModal({ abierto, titulo = 'Confirmar acción', mensaje, textoConfirmar = 'Confirmar', textoCancelar = 'Cancelar', peligroso = false, onConfirmar, onCancelar }) {
+  useEffect(() => {
+    if (!abierto) return undefined
+    const onKey = (event) => { if (event.key === 'Escape') onCancelar() }
+    document.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+    }
+  }, [abierto, onCancelar])
+
+  if (!abierto) return null
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4" role="dialog" aria-modal="true" aria-labelledby="modal-confirmar-titulo" onClick={(e) => { if (e.target === e.currentTarget) onCancelar() }}>
+      <div className="w-full max-w-md overflow-hidden rounded-xl border border-navy bg-white shadow-lg">
+        <div className="flex items-center justify-between gap-4 border-b border-line bg-paper px-5 py-3.5">
+          <h3 id="modal-confirmar-titulo" className="text-base font-bold text-navy">{titulo}</h3>
+          <button type="button" className="rounded-md p-1.5 text-muted hover:bg-white hover:text-navy" onClick={onCancelar} aria-label="Cerrar">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="px-5 py-4 text-sm text-ink">{mensaje}</div>
+        <div className="flex justify-end gap-2 border-t border-line bg-paper px-5 py-3.5">
+          <button type="button" className="btn btn-sm btn-line" onClick={onCancelar}>{textoCancelar}</button>
+          <button
+            type="button"
+            autoFocus
+            className={`btn btn-sm ${peligroso ? 'bg-bad text-white hover:bg-bad/85' : 'btn-primary'}`}
+            onClick={onConfirmar}
+          >
+            {textoConfirmar}
+          </button>
+        </div>
       </div>
     </div>
   )
