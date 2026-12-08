@@ -10,7 +10,7 @@ const SALUDO =
   'Hola, soy el asistente virtual de CarSystem. Si no encuentras una pieza en el catálogo, también podemos conseguirla bajo pedido. Si quieres preparar una solicitud, primero te pediré autorización antes de reunir tus datos.'
 
 function chatVacio() {
-  return { id: '', localId: '', token: '', status: 'open', botEnabled: true, advisorTyping: false, rating: null, mensajes: [] }
+  return { id: '', localId: '', token: '', title: '', status: 'open', botEnabled: true, advisorTyping: false, rating: null, mensajes: [] }
 }
 
 function normalizarChat(saved) {
@@ -19,6 +19,7 @@ function normalizarChat(saved) {
     id: saved.id,
     localId: typeof saved.localId === 'string' ? saved.localId : '',
     token: typeof saved.token === 'string' ? saved.token : '',
+    title: typeof saved.title === 'string' ? saved.title : '',
     status: saved.status || 'open',
     botEnabled: saved.botEnabled !== false,
     advisorTyping: false,
@@ -146,6 +147,9 @@ export default function AssistantWidget({
       setAbierto(true)
       setChat((current) => {
         const base = current.status === 'closed' ? chatVacio() : current
+        if (ref && base.mensajes.some((m) => String(m.content || '').includes(`Ref. ${ref}`))) {
+          return base
+        }
         const entry = {
           id: `quote-${Date.now()}`,
           role: 'assistant',
@@ -178,6 +182,7 @@ export default function AssistantWidget({
           setChat((current) => ({
             ...current,
             status: data.status,
+            title: typeof data.title === 'string' && data.title ? data.title : current.title,
             botEnabled: data.botEnabled,
             advisorTyping: Boolean(data.advisorTyping),
             rating: data.rating,
@@ -456,13 +461,26 @@ export default function AssistantWidget({
         quote.datosSet({ nombre: solicitud.nombre, tipo: solicitud.tipo === 'workshop' ? 'taller' : 'particular', marca: solicitud.marca, linea: solicitud.linea, anio: solicitud.anio, placa: solicitud.placa, telefono: solicitud.telefono, correo: solicitud.correo, notas: solicitud.pieza, consentimiento: false })
         for (const sku of solicitud.skus) quote.agregar(sku)
       }
+      if (data.pago && Array.isArray(data.pago.items) && data.pago.items.length > 0) {
+        for (const item of data.pago.items) {
+          quote.agregar(item.sku)
+          quote.cantidad(item.sku, item.cantidad || 1)
+        }
+        quote.datosSet({
+          ...(data.pago.marca ? { marca: data.pago.marca } : {}),
+          ...(data.pago.linea ? { linea: data.pago.linea } : {}),
+          ...(data.pago.anio ? { anio: data.pago.anio } : {}),
+          ...(data.pago.placa ? { placa: data.pago.placa } : {}),
+        })
+      }
       setChat((current) => ({
         ...current,
         id: actual.id,
         token: actual.token,
+        title: typeof data.title === 'string' && data.title ? data.title : current.title,
         status: data.status || current.status,
         botEnabled: data.botEnabled ?? current.botEnabled,
-        mensajes: agregarRespuestaChat(current.mensajes, data.text, Boolean(data.solicitud)),
+        mensajes: agregarRespuestaChat(current.mensajes, data.text, Boolean(data.solicitud), Boolean(data.pago)),
       }))
       setSugerirCierre(Boolean(data.closeSuggestion))
     } catch (error) {
@@ -632,7 +650,7 @@ export default function AssistantWidget({
                 <p className="rounded-lg bg-white p-3 text-sm text-muted">Aún no tienes conversaciones anteriores.</p>
               ) : historial.map((conversacion) => {
                 const primerMensaje = conversacion.mensajes.find((mensaje) => mensaje.role === 'customer')
-                const titulo = primerMensaje?.content || conversacion.customerName || 'Conversación'
+                const titulo = conversacion.title || primerMensaje?.content || 'Conversación nueva'
                 return (
                   <button
                     key={conversacion.id}
@@ -669,7 +687,7 @@ export default function AssistantWidget({
                   : fechaMensaje(mensajes[index - 1]?.created_at)
                 const muestraSeparador = date && (!diaAnterior || dia !== claveDia(diaAnterior))
                 return (
-                  <div key={m.id}>
+                  <div key={m.clientKey || m.id}>
                     {muestraSeparador && (
                       <div className="my-3 flex justify-center">
                         <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-medium text-muted shadow-sm">{etiquetaDia(date)}</span>
@@ -681,6 +699,7 @@ export default function AssistantWidget({
                       texto={m.content}
                       hora={date ? horaMensaje(date) : ''}
                       formularioCotizacion={m.formularioCotizacion}
+                      irAPago={m.irAPago}
                       onContinuar={() => setAbierto(false)}
                     />
                   </div>
@@ -754,6 +773,7 @@ function combinarConversaciones(actuales, nuevas) {
     conversaciones.set(key, {
       ...anterior,
       ...conversation,
+      title: conversation.title || anterior?.title || '',
       token: conversation.token || anterior?.token || '',
       mensajes: conversation.mensajes?.length ? conversation.mensajes : anterior?.mensajes || [],
     })
@@ -803,7 +823,7 @@ function horaMensaje(date) {
   return date.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
 }
 
-function Burbuja({ cliente = false, etiqueta = '', texto, hora = '', escribiendo = false, formularioCotizacion = false, onContinuar }) {
+function Burbuja({ cliente = false, etiqueta = '', texto, hora = '', escribiendo = false, formularioCotizacion = false, irAPago = false, onContinuar }) {
   if (!texto && !escribiendo) return null
   return (
     <div className={`chat-message-entry flex flex-col ${cliente ? 'items-end' : 'items-start'}`}>
@@ -814,6 +834,7 @@ function Burbuja({ cliente = false, etiqueta = '', texto, hora = '', escribiendo
         </span> : <p>{texto}</p>}
         {hora && !escribiendo && <span className="mt-1 block text-right text-[10px] text-muted">{hora}</span>}
       </div>
+      {irAPago && <Link to="/pago" onClick={onContinuar} className="btn btn-sm btn-primary mt-2 max-w-[88%] whitespace-normal text-center">Ir a pagar en línea</Link>}
       {formularioCotizacion && <Link to="/cotizacion" onClick={onContinuar} className="btn btn-sm btn-dark mt-2 max-w-[88%] whitespace-normal text-center">Continuar y enviar cotización</Link>}
     </div>
   )

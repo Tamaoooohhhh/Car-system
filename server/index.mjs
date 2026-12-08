@@ -10,7 +10,7 @@ const here = import.meta.dirname
 dotenv.config({ path: path.join(here, '.env') })
 
 const PORT = Number(process.env.PORT || 8787)
-const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b'
+const MODEL = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b'
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const catalog = JSON.parse(fs.readFileSync(path.join(here, 'catalog.json'), 'utf8'))
 const skus = new Set(catalog.map((p) => p.sku))
@@ -147,8 +147,8 @@ async function llamarGroq(messages) {
       tools: TOOLS,
       tool_choice: 'auto',
       temperature: 0.3,
-      max_completion_tokens: 900,
-      reasoning_effort: 'low',
+      max_completion_tokens: 4096,
+      reasoning_effort: 'medium',
     }),
   })
   if (!r.ok) {
